@@ -2,6 +2,7 @@ MODULE LeRobotEGM
     ! EGM joint mode for lerobot-robot-abb.
     ! The PC runs EgmClient and answers each EGM packet with six joint targets in degrees.
     ! Controller config: UDP device "LeRobotPC" pointing at the PC, port 6510.
+    ! Uses the "default" External Motion Interface Data, which every controller has.
 
     VAR egmident egmID1;
 
@@ -20,7 +21,7 @@ MODULE LeRobotEGM
             EGMReset egmID1;
             EGMGetId egmID1;
             WaitTime 0.1;
-            EGMSetupUC ROB_1, egmID1, "mci_data", "LeRobotPC" \Joint;
+            EGMSetupUC ROB_1, egmID1, "default", "LeRobotPC" \Joint;
             EGMActJoint egmID1 \Tool:=tool0 \WObj:=wobj0
                 \J1:=egm_minmax_joint \J2:=egm_minmax_joint \J3:=egm_minmax_joint
                 \J4:=egm_minmax_joint \J5:=egm_minmax_joint \J6:=egm_minmax_joint
