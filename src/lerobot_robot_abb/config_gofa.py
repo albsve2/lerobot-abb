@@ -9,7 +9,12 @@ from lerobot.robots import RobotConfig
 class GoFaConfig(RobotConfig):
     # Network: the controller sends EGM packets to this PC on egm_port.
     egm_port: int = 6510
-    controller_ip: str = "192.168.125.1"  # used for RWS
+
+    # RWS lets connect() restart RAPID if EGM is stuck. None turns this off.
+    # Virtual controller in RobotStudio: "https://127.0.0.1:80". Real OmniCore: its IP.
+    rws_url: str | None = None
+    rws_user: str = "Default User"
+    rws_password: str = "robotics"
 
     # Robot model, selects joint limits and URDF later on.
     model: str = "gofa12"  # "gofa5" or "gofa12"
@@ -20,6 +25,7 @@ class GoFaConfig(RobotConfig):
 
     # Connection health.
     connect_timeout_s: float = 30.0  # how long connect() waits for EGM to start running
+    restart_after_s: float = 3.0  # EGM stuck this long while packets arrive: restart via RWS
     feedback_timeout_s: float = 0.1  # older feedback than this counts as lost
 
     cameras: dict[str, CameraConfig] = field(default_factory=dict)

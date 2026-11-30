@@ -22,6 +22,8 @@ parser.add_argument("--amplitude", type=float, default=10.0, help="degrees")
 parser.add_argument("--period", type=float, default=8.0, help="seconds per back-and-forth")
 parser.add_argument("--seconds", type=float, default=30.0)
 parser.add_argument("--fps", type=float, default=30.0, help="same rate as LeRobot's loop")
+parser.add_argument("--rws", default=None,
+                    help="RWS url, e.g. https://127.0.0.1:80, lets connect() restart RAPID")
 parser.add_argument("--pause-at", type=float, default=None, help="pause sending at this time")
 args = parser.parse_args()
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
@@ -32,7 +34,7 @@ if peak_speed > 20:
     raise SystemExit("Peak speed is above MaxSpeedDeviation (20 deg/s) in the RAPID module. "
                      "Use a smaller amplitude or a longer period.")
 
-robot = GoFa(GoFaConfig(egm_port=args.port, connect_timeout_s=60))
+robot = GoFa(GoFaConfig(egm_port=args.port, connect_timeout_s=60, rws_url=args.rws))
 print(f"Listening on UDP {args.port}, start the RAPID program if it is not running...")
 robot.connect()  # returns when EGM reports MCI_RUNNING
 

@@ -14,6 +14,7 @@ from lerobot.robots import Robot
 
 from .config_gofa import GoFaConfig
 from .egm import EgmClient
+from .rws import RwsClient
 
 JOINT_NAMES = [f"j{i}" for i in range(1, 7)]
 
@@ -33,6 +34,10 @@ class GoFa(Robot):
         super().__init__(config)
         self.config = config
         self.egm = EgmClient(config.egm_port, config.watchdog_timeout_s)
+        self.rws = (
+            RwsClient(config.rws_url, config.rws_user, config.rws_password)
+            if config.rws_url else None
+        )
         self.cameras = make_cameras_from_configs(config.cameras)
         self._connected = False
         self._last_target: list[float] | None = None
@@ -67,7 +72,16 @@ class GoFa(Robot):
         self.egm.start()
         # Wait until EGM is really using our targets, not just streaming positions.
         # Until then the EGM thread answers with the robot's own position, so nothing moves.
-        self.egm.wait_until_running(self.config.connect_timeout_s)
+        if self.rws is not None:
+            try:
+                self.egm.wait_until_running(self.config.restart_after_s)
+            except TimeoutError:
+                # Known controller behaviour: after the PC stops answering, EGM stays
+                # MCI_STOPPED and RAPID cannot see it. A fresh RAPID start fixes it.
+                self.rws.restart_rapid()
+                self.egm.wait_until_running(self.config.connect_timeout_s)
+        else:
+            self.egm.wait_until_running(self.config.connect_timeout_s)
         self._last_target = self.egm.get_feedback()  # start from where the robot is
         for cam in self.cameras.values():
             cam.connect()

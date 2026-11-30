@@ -1,0 +1,80 @@
+"""Minimal RWS 2.0 client (OmniCore, RobotWare 7): read state, restart the RAPID program.
+
+RWS is the web server inside the controller. We only use what connect() needs.
+Writing (reset program pointer) requires mastership, which only one client can hold:
+RobotStudio's "Write Access" and the FlexPendant compete for the same thing.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+
+import requests
+import urllib3
+
+log = logging.getLogger(__name__)
+
+_ACCEPT = {"Accept": "application/hal+json;v=2.0"}
+_FORM = {**_ACCEPT, "Content-Type": "application/x-www-form-urlencoded;v=2.0"}
+
+
+class RwsError(RuntimeError):
+    pass
+
+
+class RwsClient:
+    def __init__(self, url: str, user: str = "Default User", password: str = "robotics"):
+        # The controller uses a self-signed certificate.
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        self.url = url.rstrip("/")
+        self.session = requests.Session()
+        self.session.auth = (user, password)
+        self.session.verify = False
+
+    def _request(self, method: str, path: str, **kw) -> requests.Response:
+        try:
+            r = self.session.request(method, self.url + path, timeout=5, **kw)
+        except requests.RequestException as err:
+            raise RwsError(f"RWS not reachable at {self.url}: {err}") from err
+        if r.status_code >= 400:
+            msg = r.text
+            try:
+                msg = json.loads(r.text)["status"]["msg"]
+            except (ValueError, KeyError, TypeError):
+                pass
+            hint = ""
+            if "held by someone else" in msg:
+                hint = (" Release write access in RobotStudio (Controller > Release Write Access)"
+                        " or on the FlexPendant, then try again.")
+            raise RwsError(f"{method} {path} failed ({r.status_code}): {msg}.{hint}")
+        return r
+
+    def _state(self, path: str, key: str) -> str:
+        data = self._request("GET", path, headers=_ACCEPT).json()
+        return data["state"][0][key]
+
+    def rapid_state(self) -> str:
+        """'running' or 'stopped'."""
+        return self._state("/rw/rapid/execution", "ctrlexecstate")
+
+    def controller_state(self) -> str:
+        """For example 'motoron', 'motoroff', 'guardstop', 'emergencystop'."""
+        return self._state("/rw/panel/ctrl-state", "ctrlstate")
+
+    def restart_rapid(self) -> None:
+        """Stop RAPID, move the program pointer to main and start again."""
+        log.info("Restarting RAPID from main via RWS")
+        self._request("POST", "/rw/rapid/execution/stop", headers=_FORM,
+                      data={"stopmode": "stop", "usetsp": "normal"})
+        time.sleep(0.3)
+        self._request("POST", "/rw/mastership/edit/request", headers=_FORM)
+        try:
+            self._request("POST", "/rw/rapid/execution/resetpp", headers=_FORM)
+        finally:
+            self._request("POST", "/rw/mastership/edit/release", headers=_FORM)
+        self._request("POST", "/rw/rapid/execution/start", headers=_FORM, data={
+            "regain": "continue", "execmode": "continue", "cycle": "forever",
+            "condition": "none", "stopatbp": "disabled", "alltaskbytsp": "false",
+        })
