@@ -12,7 +12,7 @@ from lerobot_robot_abb.egm import EgmClient
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, default=6510)
 parser.add_argument("--seconds", type=float, default=60)
-parser.add_argument("--wait", type=float, default=60, help="seconds to wait for the first EGM packet")
+parser.add_argument("--wait", type=float, default=60, help="seconds to wait for first packet")
 args = parser.parse_args()
 
 client = EgmClient(args.port)
