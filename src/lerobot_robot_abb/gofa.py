@@ -1,0 +1,102 @@
+"""GoFa as a LeRobot robot, joint mode.
+
+Action and observation: six joint angles in degrees (j1.pos ... j6.pos) plus cameras.
+Gripper and Cartesian mode come in later phases.
+"""
+
+from __future__ import annotations
+
+from functools import cached_property
+from typing import Any
+
+from lerobot.cameras.utils import make_cameras_from_configs
+from lerobot.robots import Robot
+
+from .config_gofa import GoFaConfig
+from .egm import EgmClient
+
+JOINT_NAMES = [f"j{i}" for i in range(1, 7)]
+
+
+class GoFa(Robot):
+    config_class = GoFaConfig
+    name = "gofa"
+
+    def __init__(self, config: GoFaConfig):
+        super().__init__(config)
+        self.config = config
+        self.egm = EgmClient(config.egm_port, config.watchdog_timeout_s)
+        self.cameras = make_cameras_from_configs(config.cameras)
+        self._connected = False
+        self._last_target: list[float] | None = None
+
+    # ---- features LeRobot uses to build datasets and policies ----
+
+    @property
+    def _joint_ft(self) -> dict[str, type]:
+        return {f"{j}.pos": float for j in JOINT_NAMES}
+
+    @property
+    def _cameras_ft(self) -> dict[str, tuple]:
+        return {
+            name: (cfg.height, cfg.width, 3) for name, cfg in self.config.cameras.items()
+        }
+
+    @cached_property
+    def observation_features(self) -> dict:
+        return {**self._joint_ft, **self._cameras_ft}
+
+    @cached_property
+    def action_features(self) -> dict:
+        return self._joint_ft
+
+    # ---- lifecycle ----
+
+    @property
+    def is_connected(self) -> bool:
+        return self._connected and all(cam.is_connected for cam in self.cameras.values())
+
+    def connect(self, calibrate: bool = True) -> None:
+        self.egm.start()
+        self._last_target = self.egm.wait_for_feedback()  # start from where the robot is
+        for cam in self.cameras.values():
+            cam.connect()
+        self._connected = True
+        self.configure()
+
+    @property
+    def is_calibrated(self) -> bool:
+        return True  # ABB robots are calibrated on the controller
+
+    def calibrate(self) -> None:
+        pass
+
+    def configure(self) -> None:
+        pass  # later: start RAPID and switch motors on via RWS
+
+    def disconnect(self) -> None:
+        self.egm.stop()
+        for cam in self.cameras.values():
+            cam.disconnect()
+        self._connected = False
+
+    # ---- control ----
+
+    def get_observation(self) -> dict[str, Any]:
+        joints = self.egm.get_feedback() or self._last_target
+        obs = {f"{j}.pos": v for j, v in zip(JOINT_NAMES, joints)}
+        for name, cam in self.cameras.items():
+            obs[name] = cam.async_read()
+        return obs
+
+    def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
+        goal = [float(action[f"{j}.pos"]) for j in JOINT_NAMES]
+        current = self._last_target or self.egm.get_feedback()
+
+        # Safety layer: limit how far one action may move each joint.
+        step = self.config.max_joint_step_deg
+        safe = [c + max(-step, min(step, g - c)) for g, c in zip(goal, current)]
+
+        self.egm.set_target(safe)
+        self._last_target = safe
+        return {f"{j}.pos": v for j, v in zip(JOINT_NAMES, safe)}

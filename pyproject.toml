@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lerobot-robot-abb"
+version = "0.0.1"
+description = "LeRobot plugin for ABB robots via Externally Guided Motion (EGM). First target: GoFa on OmniCore."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "lerobot",
+    "protobuf>=4.21",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5", "grpcio-tools>=1.60"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+lerobot_robot_abb = ["egm/*.proto"]
+
+[tool.ruff]
+line-length = 100
