@@ -12,11 +12,13 @@ from lerobot_robot_abb.egm import EgmClient
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, default=6510)
 parser.add_argument("--seconds", type=float, default=60)
+parser.add_argument("--wait", type=float, default=60, help="seconds to wait for the first EGM packet")
 args = parser.parse_args()
 
 client = EgmClient(args.port)
 client.start()
-start_pose = client.wait_for_feedback()
+print(f"Listening on UDP {args.port}, start the RAPID program now...")
+start_pose = client.wait_for_feedback(args.wait)
 print("Connected, holding at", [round(v, 2) for v in start_pose])
 
 end = time.monotonic() + args.seconds
