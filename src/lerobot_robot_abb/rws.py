@@ -1,8 +1,10 @@
-"""Minimal RWS 2.0 client (OmniCore, RobotWare 7): read state, restart the RAPID program.
+"""Minimal RWS 2.0 client (OmniCore, RobotWare 7): read state, restart the RAPID program,
+read and write I/O signals.
 
-RWS is the web server inside the controller. We only use what connect() needs.
-Writing (reset program pointer) requires mastership, which only one client can hold:
+RWS is the web server inside the controller. We only use what this package needs.
+Resetting the program pointer requires mastership, which only one client can hold:
 RobotStudio's "Write Access" and the FlexPendant compete for the same thing.
+Writing a signal needs no mastership, but the signal's Access Level must be "All".
 """
 
 from __future__ import annotations
@@ -49,6 +51,12 @@ class RwsClient:
             if "held by someone else" in msg:
                 hint = (" Release write access in RobotStudio (Controller > Release Write Access)"
                         " or on the FlexPendant, then try again.")
+            elif r.status_code == 403 and path.endswith("/set-value"):
+                hint = (" The signal's Access Level probably only lets RAPID and the FlexPendant"
+                        " write it. Set Access Level to All (Configuration > I/O System >"
+                        " Signal) and restart the controller.")
+            elif r.status_code == 404 and "/iosystem/signals/" in path:
+                hint = " No signal with that name: check the I/O configuration."
             raise RwsError(f"{method} {path} failed ({r.status_code}): {msg}.{hint}")
         return r
 
@@ -75,6 +83,16 @@ class RwsClient:
         """Joint limits (lower, upper) in degrees for robot 1, read from MOC / ARM."""
         return parse_arm_limits(self._request("GET", "/rw/cfg/MOC/ARM/instances",
                                               headers=_ACCEPT).json())
+
+    def get_signal(self, name: str) -> int:
+        """Value of a digital signal, 0 or 1."""
+        data = self._request("GET", f"/rw/iosystem/signals/{name}", headers=_ACCEPT).json()
+        return int(data["_embedded"]["resources"][0]["lvalue"])
+
+    def set_signal(self, name: str, value: int) -> None:
+        """Set a digital output (or a virtual input) to 0 or 1."""
+        self._request("POST", f"/rw/iosystem/signals/{name}/set-value", headers=_FORM,
+                      data={"lvalue": str(int(value))})
 
     def restart_rapid(self) -> None:
         """Stop RAPID, move the program pointer to main and start again."""

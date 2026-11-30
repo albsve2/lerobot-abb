@@ -32,4 +32,10 @@ class GoFaConfig(RobotConfig):
     restart_after_s: float = 3.0  # EGM stuck this long while packets arrive: restart via RWS
     feedback_timeout_s: float = 0.1  # older feedback than this counts as lost
 
+    # Gripper on controller I/O, written and read through RWS (needs rws_url).
+    # None means no gripper: gripper.pos is then left out of actions and observations.
+    gripper_close_signal: str | None = None  # output, 1 closes
+    gripper_open_signal: str | None = None  # output kept opposite to close, if wired
+    gripper_closed_signal: str | None = None  # input, 1 when closed; else the command is used
+
     cameras: dict[str, CameraConfig] = field(default_factory=dict)

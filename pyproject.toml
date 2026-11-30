@@ -18,6 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5", "grpcio-tools>=1.60"]
+realsense = ["lerobot[intelrealsense]"]
+viz = ["lerobot[viz]"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

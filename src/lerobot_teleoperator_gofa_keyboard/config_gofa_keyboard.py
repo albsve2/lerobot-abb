@@ -15,3 +15,7 @@ class GoFaKeyboardConfig(TeleoperatorConfig):
     speed_deg_s: float = 15.0  # joint speed while a key is held
     slow_factor: float = 0.2  # speed multiplier while Shift is held
     joint_limit_margin_deg: float = 2.0  # same margin as the robot uses
+
+    # Name of the gripper's close output, the same as the robot's gripper_close_signal.
+    # Set it to get gripper.pos in the actions, toggled with Space. None: no gripper.
+    gripper_signal: str | None = None

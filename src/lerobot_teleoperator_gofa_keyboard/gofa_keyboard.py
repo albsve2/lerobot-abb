@@ -3,6 +3,7 @@
     1 ... 6     select joint
     Up / Down   move the selected joint
     Shift       slow, for fine positioning
+    Space       open / close the gripper (when gripper_signal is set)
 
 The layout avoids the keys lerobot-record listens to itself: Left / Right / Esc and
 n (next), r (re-record), q (quit).
@@ -45,10 +46,15 @@ class GoFaKeyboard(Teleoperator):
         self._listener = None
         self._last_time: float | None = None
         self._rws: RwsClient | None = None
+        self.gripper_closed: bool | None = None
+        self._space = False  # held keys repeat on_press, so toggle on the first press only
 
     @property
     def action_features(self) -> dict:
-        return {f"{j}.pos": float for j in JOINT_NAMES}
+        ft = {f"{j}.pos": float for j in JOINT_NAMES}
+        if self.config.gripper_signal is not None:
+            ft["gripper.pos"] = float
+        return ft
 
     @property
     def feedback_features(self) -> dict:
@@ -69,6 +75,7 @@ class GoFaKeyboard(Teleoperator):
         # connects the teleoperator before the robot, and connecting the robot can
         # restart RAPID. Only once the loop runs is the robot where it will stay.
         self.target = None
+        self.gripper_closed = None
         self._start_listener()
 
     def calibrate(self) -> None:
@@ -90,6 +97,10 @@ class GoFaKeyboard(Teleoperator):
                     self._up = True
                 elif key == keyboard.Key.down:
                     self._down = True
+                elif key == keyboard.Key.space:
+                    if not self._space and self.gripper_closed is not None:
+                        self.toggle_gripper()
+                    self._space = True
                 elif getattr(key, "char", None) in tuple("123456"):
                     self.selected = int(key.char) - 1
                     log.info("Selected joint %d", self.selected + 1)
@@ -102,6 +113,8 @@ class GoFaKeyboard(Teleoperator):
                     self._up = False
                 elif key == keyboard.Key.down:
                     self._down = False
+                elif key == keyboard.Key.space:
+                    self._space = False
 
         self._listener = keyboard.Listener(on_press=on_press, on_release=on_release)
         self._listener.start()
@@ -111,6 +124,8 @@ class GoFaKeyboard(Teleoperator):
             # First call: start exactly where the robot stands now.
             self.target = self._rws.joint_positions_deg()
             log.info("Teleop starts at %s", [round(v, 2) for v in self.target])
+            if self.config.gripper_signal is not None:
+                self.gripper_closed = self._rws.get_signal(self.config.gripper_signal) == 1
         now = time.perf_counter()
         # Time since the last call, capped so a pause never turns into a big jump.
         dt = 0.0 if self._last_time is None else min(now - self._last_time, 0.1)
@@ -119,7 +134,15 @@ class GoFaKeyboard(Teleoperator):
             direction = int(self._up) - int(self._down)
             joint, shift = self.selected, self._shift
         self.step(joint, direction, shift, dt)
-        return {f"{j}.pos": v for j, v in zip(JOINT_NAMES, self.target)}
+        action = {f"{j}.pos": v for j, v in zip(JOINT_NAMES, self.target)}
+        if self.config.gripper_signal is not None:
+            action["gripper.pos"] = float(self.gripper_closed)
+        return action
+
+    def toggle_gripper(self) -> None:
+        """Called from the key thread. Only flips the wish; the robot does the writing."""
+        self.gripper_closed = not self.gripper_closed
+        log.info("Gripper %s", "close" if self.gripper_closed else "open")
 
     def step(self, joint: int, direction: int, shift: bool, dt: float) -> None:
         """Move one joint's target for dt seconds. Separate for testing."""
@@ -138,3 +161,4 @@ class GoFaKeyboard(Teleoperator):
             self._listener = None
         self._rws = None
         self.target = None
+        self.gripper_closed = None

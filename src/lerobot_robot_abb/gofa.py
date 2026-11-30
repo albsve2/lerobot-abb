@@ -1,7 +1,8 @@
 """GoFa as a LeRobot robot, joint mode.
 
-Action and observation: six joint angles in degrees (j1.pos ... j6.pos) plus cameras.
-Gripper and Cartesian mode come in later phases.
+Action and observation: six joint angles in degrees (j1.pos ... j6.pos), plus
+gripper.pos (0.0 open, 1.0 closed) when a gripper is configured, plus cameras.
+Cartesian mode comes in a later phase.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from lerobot.robots import Robot
 
 from .config_gofa import GoFaConfig
 from .egm import EgmClient
+from .gripper import RwsGripper
 from .rws import RwsClient
 
 log = logging.getLogger(__name__)
@@ -41,6 +43,17 @@ class GoFa(Robot):
             RwsClient(config.rws_url, config.rws_user, config.rws_password)
             if config.rws_url else None
         )
+        self.gripper = None
+        if config.gripper_close_signal is not None:
+            if self.rws is None:
+                raise ValueError("gripper_close_signal needs rws_url: the gripper runs via RWS")
+            # Own RWS session, so the gripper's background reads never share one with connect().
+            self.gripper = RwsGripper(
+                RwsClient(config.rws_url, config.rws_user, config.rws_password),
+                config.gripper_close_signal,
+                config.gripper_open_signal,
+                config.gripper_closed_signal,
+            )
         self.cameras = make_cameras_from_configs(config.cameras)
         self._connected = False
         self._last_target: list[float] | None = None
@@ -53,6 +66,10 @@ class GoFa(Robot):
         return {f"{j}.pos": float for j in JOINT_NAMES}
 
     @property
+    def _gripper_ft(self) -> dict[str, type]:
+        return {"gripper.pos": float} if self.gripper is not None else {}
+
+    @property
     def _cameras_ft(self) -> dict[str, tuple]:
         return {
             name: (cfg.height, cfg.width, 3) for name, cfg in self.config.cameras.items()
@@ -60,11 +77,11 @@ class GoFa(Robot):
 
     @cached_property
     def observation_features(self) -> dict:
-        return {**self._joint_ft, **self._cameras_ft}
+        return {**self._joint_ft, **self._gripper_ft, **self._cameras_ft}
 
     @cached_property
     def action_features(self) -> dict:
-        return self._joint_ft
+        return {**self._joint_ft, **self._gripper_ft}
 
     # ---- lifecycle ----
 
@@ -92,6 +109,8 @@ class GoFa(Robot):
         if self.joint_limits_deg is None:
             log.warning("No joint limits: set rws_url or joint_limits_deg. "
                         "Only the controller's own limits protect the robot.")
+        if self.gripper is not None:
+            self.gripper.connect()
         for cam in self.cameras.values():
             cam.connect()
         self._connected = True
@@ -109,6 +128,8 @@ class GoFa(Robot):
 
     def disconnect(self) -> None:
         self.egm.stop()
+        if self.gripper is not None:
+            self.gripper.disconnect()
         for cam in self.cameras.values():
             cam.disconnect()
         self._connected = False
@@ -128,6 +149,8 @@ class GoFa(Robot):
         self._check_egm()
         joints = self.egm.get_feedback()
         obs = {f"{j}.pos": v for j, v in zip(JOINT_NAMES, joints)}
+        if self.gripper is not None:
+            obs["gripper.pos"] = self.gripper.state()
         for name, cam in self.cameras.items():
             obs[name] = cam.async_read()
         return obs
@@ -149,4 +172,11 @@ class GoFa(Robot):
 
         self.egm.set_target(safe)
         self._last_target = safe
-        return {f"{j}.pos": v for j, v in zip(JOINT_NAMES, safe)}
+        sent = {f"{j}.pos": v for j, v in zip(JOINT_NAMES, safe)}
+
+        # Binary gripper: 0.5 and above closes. A missing key keeps the last command.
+        if self.gripper is not None:
+            if "gripper.pos" in action:
+                self.gripper.command(float(action["gripper.pos"]) >= 0.5)
+            sent["gripper.pos"] = float(self.gripper.commanded)
+        return sent
