@@ -8,6 +8,8 @@ Joint limits from the controller's motion configuration:
     python examples/rws_probe.py --limits
 Current joint positions:
     python examples/rws_probe.py --joints
+Read, write and cross-check digital signals:
+    python examples/rws_probe.py --signal doGripperClose --set 1 --also diGripperClosed
 
 Prints every request and the controller's answer, so failures can be diagnosed.
 """
@@ -30,6 +32,9 @@ parser.add_argument("--password", default="robotics")
 parser.add_argument("--restart", action="store_true", help="stop, reset PP to main, start")
 parser.add_argument("--limits", action="store_true", help="dump joint limits from MOC/ARM")
 parser.add_argument("--joints", action="store_true", help="read current joint positions")
+parser.add_argument("--signal", default=None, help="find a signal by name and read it")
+parser.add_argument("--set", type=int, default=None, help="with --signal: write 0 or 1")
+parser.add_argument("--also", default=None, help="with --signal: also read this signal after")
 args = parser.parse_args()
 
 s = requests.Session()
@@ -97,3 +102,34 @@ if args.joints:
     print("\nCurrent joint positions of ROB_1:")
     r = call("GET", "/rw/motionsystem/mechunits/ROB_1/jointtarget", headers=ACCEPT)
     print("     ", r.text[:800].replace("\n", " "))
+
+
+def find_signal(name):
+    """Search the signal list for a name; return its path, e.g. /rw/iosystem/signals/x/y/z."""
+    r = call("GET", "/rw/iosystem/signals?limit=1000", headers=ACCEPT)
+    for item in r.json().get("_embedded", {}).get("resources", []):
+        if item.get("_title", "").split("/")[-1] == name:
+            print("      found:", {k: item.get(k) for k in ("_title", "type", "lvalue", "lstate")})
+            href = item["_links"]["self"]["href"]
+            return href if href.startswith("/") else "/rw/iosystem/" + href
+    print("      not found among", len(r.json().get("_embedded", {}).get("resources", [])),
+          "signals")
+    return None
+
+
+if args.signal:
+    print(f"\nSignal {args.signal}:")
+    path = find_signal(args.signal)
+    if path:
+        r = call("GET", path, headers=ACCEPT)
+        print("     ", r.text[:400].replace("\n", " "))
+        if args.set is not None:
+            call("POST", path + "/set-value", headers=FORM, data={"lvalue": str(args.set)})
+            time.sleep(0.2)
+            r = call("GET", path, headers=ACCEPT)
+            print("      after set:", r.text[:300].replace("\n", " "))
+        if args.also:
+            other = find_signal(args.also)
+            if other:
+                r = call("GET", other, headers=ACCEPT)
+                print(f"      {args.also}:", r.text[:300].replace("\n", " "))

@@ -17,6 +17,15 @@ MODULE LeRobotEGM
     ! Seconds a new session may take to start running before it is restarted.
     CONST num start_timeout := 2;
 
+    ! Zimmer MATCH gripper LWR50L-02-00001-A on a MATCH robot module.
+    ! tframe: TCP between the fingertips, straight out along the flange z axis.
+    ! tload:  mass and centre of gravity, used by GoFa's collision detection.
+    ! ESTIMATES: mass = 1.6 kg gripper + 0.3 kg module. TCP z (200 mm) and
+    ! centre of gravity z (70 mm) are placeholders. Before running on the real robot:
+    ! measure the TCP, and run the LoadIdentify service routine with the gripper on.
+    PERS tooldata tZimmer := [TRUE, [[0, 0, 200], [1, 0, 0, 0]],
+                              [1.9, [0, 0, 70], [1, 0, 0, 0], 0, 0, 0]];
+
     ! Home pose (same as the wave system). Not used by main: see go_hem.
     CONST jointtarget hem := [[-3.63, 16.33, 45.59, 0.49, 28.76, 90.0],
                               [9E+09,9E+09,9E+09,9E+09,9E+09,9E+09]];
@@ -34,7 +43,7 @@ MODULE LeRobotEGM
     ! Run this on purpose to move to the home pose: set the program pointer to
     ! go_hem (Program Pointer > Set Program Pointer to Routine) and press Start.
     PROC go_hem()
-        MoveAbsJ hem, v100, fine, tool0;
+        MoveAbsJ hem, v100, fine, tZimmer;
     ENDPROC
 
     ! One EGM session. Returns when it never started or when it stopped running.
@@ -44,7 +53,7 @@ MODULE LeRobotEGM
         EGMReset egmID1;
         EGMGetId egmID1;
         EGMSetupUC ROB_1, egmID1, "default", "LeRobotPC" \Joint \CommTimeout:=1;
-        EGMActJoint egmID1 \Tool:=tool0 \WObj:=wobj0
+        EGMActJoint egmID1 \Tool:=tZimmer \WObj:=wobj0
             \J1:=egm_minmax_joint \J2:=egm_minmax_joint \J3:=egm_minmax_joint
             \J4:=egm_minmax_joint \J5:=egm_minmax_joint \J6:=egm_minmax_joint
             \MaxSpeedDeviation:=20;
