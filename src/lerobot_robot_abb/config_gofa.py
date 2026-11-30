@@ -18,4 +18,8 @@ class GoFaConfig(RobotConfig):
     max_joint_step_deg: float = 2.0  # largest allowed change per action
     watchdog_timeout_s: float = 0.2  # hold position if no new target arrives in time
 
+    # Connection health.
+    connect_timeout_s: float = 30.0  # how long connect() waits for EGM to start running
+    feedback_timeout_s: float = 0.1  # older feedback than this counts as lost
+
     cameras: dict[str, CameraConfig] = field(default_factory=dict)

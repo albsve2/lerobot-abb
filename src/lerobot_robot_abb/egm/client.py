@@ -4,14 +4,21 @@ The controller sends an EgmRobot message every cycle. We answer each one with an
 EgmSensor message holding the latest approved target. LeRobot never talks to the
 socket directly: it only calls set_target(), so a slow policy cannot block EGM.
 
+Besides positions, every EgmRobot message tells us whether EGM is actually using our
+targets (mci_state == "MCI_RUNNING"). The controller keeps streaming positions even
+when EGM has stopped, so receiving packets is not enough: check is_running().
+
 Requires egm_pb2.py, generated from ABB's egm.proto (see README).
 """
 
 from __future__ import annotations
 
+import logging
 import socket
 import threading
 import time
+
+log = logging.getLogger(__name__)
 
 # perf_counter, not monotonic: on Windows monotonic only ticks every ~15.6 ms,
 # which makes 4 ms EGM intervals look like 0 or 31 ms.
@@ -29,6 +36,8 @@ class EgmClient:
         self._target_time = 0.0
         self._feedback_deg: list[float] | None = None
         self._last_packet_time = 0.0
+        self._mci_state = "MCI_UNDEFINED"
+        self._motor_state = "MOTORS_UNDEFINED"
         self._intervals: list[float] = []  # for jitter measurements in phase 1
 
         self._sock: socket.socket | None = None
@@ -64,6 +73,27 @@ class EgmClient:
         with self._lock:
             return None if self._feedback_deg is None else list(self._feedback_deg)
 
+    def feedback_age(self) -> float:
+        """Seconds since the last packet from the controller (inf if none yet)."""
+        with self._lock:
+            if not self._last_packet_time:
+                return float("inf")
+            return time.perf_counter() - self._last_packet_time
+
+    @property
+    def mci_state(self) -> str:
+        with self._lock:
+            return self._mci_state
+
+    @property
+    def motor_state(self) -> str:
+        with self._lock:
+            return self._motor_state
+
+    def is_running(self, max_age_s: float = 0.1) -> bool:
+        """True if packets are fresh AND EGM reports that it is using our targets."""
+        return self.feedback_age() < max_age_s and self.mci_state == "MCI_RUNNING"
+
     def wait_for_feedback(self, timeout_s: float = 5.0) -> list[float]:
         end = time.perf_counter() + timeout_s
         while time.perf_counter() < end:
@@ -71,7 +101,29 @@ class EgmClient:
             if fb is not None:
                 return fb
             time.sleep(0.01)
-        raise TimeoutError("No EGM packets received. Is the RAPID program running EGMRunJoint?")
+        raise TimeoutError("No EGM packets received. Is the RAPID program running?")
+
+    def wait_until_running(self, timeout_s: float = 30.0) -> None:
+        end = time.perf_counter() + timeout_s
+        next_report = time.perf_counter() + 2.0
+        while time.perf_counter() < end:
+            if self.is_running():
+                return
+            if time.perf_counter() >= next_report:
+                age = self.feedback_age()
+                if age == float("inf"):
+                    log.info("Waiting for EGM: no packets yet. Is RAPID running?")
+                else:
+                    log.info(
+                        "Waiting for EGM: packets arrive, mci state %s, motors %s",
+                        self.mci_state, self.motor_state,
+                    )
+                next_report += 2.0
+            time.sleep(0.01)
+        raise TimeoutError(
+            f"EGM did not start (mci state {self.mci_state}, motors {self.motor_state}). "
+            "Check that RAPID is running rapid/LeRobotEGM.mod and the motors are on."
+        )
 
     def jitter_stats(self) -> dict[str, float]:
         with self._lock:
@@ -91,11 +143,13 @@ class EgmClient:
     def _loop(self) -> None:
         from . import egm_pb2
 
+        mci_names = egm_pb2.EgmMCIState.MCIStateType
+        motor_names = egm_pb2.EgmMotorState.MotorStateType
         robot_msg = egm_pb2.EgmRobot()
         while self._running:
             try:
                 data, addr = self._sock.recvfrom(2048)
-            except socket.timeout:
+            except TimeoutError:
                 continue
 
             now = time.perf_counter()
@@ -109,6 +163,8 @@ class EgmClient:
                         self._intervals = self._intervals[-50_000:]
                 self._last_packet_time = now
                 self._feedback_deg = feedback
+                self._mci_state = mci_names.Name(robot_msg.mciState.state)
+                self._motor_state = motor_names.Name(robot_msg.motorState.state)
 
                 stale = (now - self._target_time) > self.watchdog_timeout_s
                 if self._target_deg is None or stale:

@@ -18,9 +18,16 @@ from .egm import EgmClient
 JOINT_NAMES = [f"j{i}" for i in range(1, 7)]
 
 
+class EgmNotRunningError(RuntimeError):
+    """EGM stopped using our targets, or the controller went quiet."""
+
+
 class GoFa(Robot):
     config_class = GoFaConfig
     name = "gofa"
+    # All actions are .pos targets and the EGM thread keeps answering with the last one,
+    # so LeRobot's rollout may hold the robot in place when a policy falls behind.
+    supports_position_hold = True
 
     def __init__(self, config: GoFaConfig):
         super().__init__(config)
@@ -58,7 +65,10 @@ class GoFa(Robot):
 
     def connect(self, calibrate: bool = True) -> None:
         self.egm.start()
-        self._last_target = self.egm.wait_for_feedback()  # start from where the robot is
+        # Wait until EGM is really using our targets, not just streaming positions.
+        # Until then the EGM thread answers with the robot's own position, so nothing moves.
+        self.egm.wait_until_running(self.config.connect_timeout_s)
+        self._last_target = self.egm.get_feedback()  # start from where the robot is
         for cam in self.cameras.values():
             cam.connect()
         self._connected = True
@@ -82,14 +92,25 @@ class GoFa(Robot):
 
     # ---- control ----
 
+    def _check_egm(self) -> None:
+        age = self.egm.feedback_age()
+        if age > self.config.feedback_timeout_s:
+            raise EgmNotRunningError(f"No EGM packets for {age:.2f} s. Has RAPID stopped?")
+        if self.egm.mci_state != "MCI_RUNNING":
+            raise EgmNotRunningError(
+                f"EGM reports {self.egm.mci_state}: the robot is not following targets."
+            )
+
     def get_observation(self) -> dict[str, Any]:
-        joints = self.egm.get_feedback() or self._last_target
+        self._check_egm()
+        joints = self.egm.get_feedback()
         obs = {f"{j}.pos": v for j, v in zip(JOINT_NAMES, joints)}
         for name, cam in self.cameras.items():
             obs[name] = cam.async_read()
         return obs
 
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
+        self._check_egm()
         goal = [float(action[f"{j}.pos"]) for j in JOINT_NAMES]
         current = self._last_target or self.egm.get_feedback()
 

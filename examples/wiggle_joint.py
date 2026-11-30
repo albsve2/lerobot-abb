@@ -1,7 +1,6 @@
 """Move one joint slowly back and forth through the GoFa class, the same path LeRobot uses.
 
-Start this script first, then start the RAPID program (rapid/LeRobotEGM.mod),
-or run it while RAPID already sits on EGMRunJoint:
+Start RAPID (rapid/LeRobotEGM.mod) and this script in any order:
     python examples/wiggle_joint.py --joint 6 --amplitude 10 --seconds 30
 
 Watchdog test: --pause-at 10 stops sending targets for 3 s at t = 10 s.
@@ -9,10 +8,12 @@ The robot should stop and hold, then continue when targets come back.
 """
 
 import argparse
+import logging
 import math
 import time
 
 from lerobot_robot_abb import GoFa, GoFaConfig
+from lerobot_robot_abb.gofa import EgmNotRunningError
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, default=6510)
@@ -23,6 +24,7 @@ parser.add_argument("--seconds", type=float, default=30.0)
 parser.add_argument("--fps", type=float, default=30.0, help="same rate as LeRobot's loop")
 parser.add_argument("--pause-at", type=float, default=None, help="pause sending at this time")
 args = parser.parse_args()
+logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 
 peak_speed = args.amplitude * 2 * math.pi / args.period
 print(f"Joint {args.joint}: +-{args.amplitude} deg, peak speed {peak_speed:.1f} deg/s")
@@ -30,11 +32,9 @@ if peak_speed > 20:
     raise SystemExit("Peak speed is above MaxSpeedDeviation (20 deg/s) in the RAPID module. "
                      "Use a smaller amplitude or a longer period.")
 
-robot = GoFa(GoFaConfig(egm_port=args.port))
+robot = GoFa(GoFaConfig(egm_port=args.port, connect_timeout_s=60))
 print(f"Listening on UDP {args.port}, start the RAPID program if it is not running...")
-robot.egm.start()
-robot._last_target = robot.egm.wait_for_feedback(timeout_s=60)
-robot._connected = True
+robot.connect()  # returns when EGM reports MCI_RUNNING
 
 key = f"j{args.joint}.pos"
 start = robot.get_observation()
@@ -70,11 +70,14 @@ try:
         time.sleep(dt)
 finally:
     # Go back to the start position slowly before letting go.
-    for _ in range(int(2 * args.fps)):
-        obs = robot.get_observation()
-        action = {k: v for k, v in start.items() if k.endswith(".pos")}
-        action[key] = obs[key] + 0.3 * (center - obs[key])
-        robot.send_action(action)
-        time.sleep(dt)
+    try:
+        for _ in range(int(2 * args.fps)):
+            obs = robot.get_observation()
+            action = {k: v for k, v in start.items() if k.endswith(".pos")}
+            action[key] = obs[key] + 0.3 * (center - obs[key])
+            robot.send_action(action)
+            time.sleep(dt)
+    except EgmNotRunningError as err:
+        print(f"EGM stopped, robot is holding where it is: {err}")
     robot.disconnect()
     print("Done.")
