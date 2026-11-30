@@ -84,3 +84,24 @@ def test_lerobot_discovers_both_plugins():
     teleop = make_teleoperator_from_config(TeleoperatorConfig.get_choice_class("gofa_keyboard")())
     assert type(robot).__name__ == "GoFa"
     assert type(teleop).__name__ == "GoFaKeyboard"
+
+
+def test_start_position_is_read_at_first_action_not_at_connect():
+    """lerobot-record connects the teleop before the robot; the robot may move in between."""
+    class FakeRws:
+        def __init__(self):
+            self.position = [0.0, 0.0, 0.0, 0.0, 0.0, 112.0]  # where the robot was
+
+        def joint_limits_deg(self):
+            return [(-170.0, 170.0)] * 6
+
+        def joint_positions_deg(self):
+            return list(self.position)
+
+    t = GoFaKeyboard(GoFaKeyboardConfig())
+    rws = FakeRws()
+    t._rws = rws
+    t.limits = rws.joint_limits_deg()
+    rws.position[5] = 90.0  # robot.connect() restarted RAPID and the robot moved
+    action = t.get_action()
+    assert action["j6.pos"] == 90.0

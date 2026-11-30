@@ -44,6 +44,7 @@ class GoFaKeyboard(Teleoperator):
         self._lock = threading.Lock()
         self._listener = None
         self._last_time: float | None = None
+        self._rws: RwsClient | None = None
 
     @property
     def action_features(self) -> dict:
@@ -55,16 +56,19 @@ class GoFaKeyboard(Teleoperator):
 
     @property
     def is_connected(self) -> bool:
-        return self.target is not None
+        return self._rws is not None
 
     @property
     def is_calibrated(self) -> bool:
         return True
 
     def connect(self, calibrate: bool = True) -> None:
-        rws = RwsClient(self.config.rws_url, self.config.rws_user, self.config.rws_password)
-        self.target = rws.joint_positions_deg()  # start exactly where the robot stands
-        self.limits = rws.joint_limits_deg()
+        self._rws = RwsClient(self.config.rws_url, self.config.rws_user, self.config.rws_password)
+        self.limits = self._rws.joint_limits_deg()  # also checks that RWS answers
+        # The start position is read at the first get_action(), not here: lerobot-record
+        # connects the teleoperator before the robot, and connecting the robot can
+        # restart RAPID. Only once the loop runs is the robot where it will stay.
+        self.target = None
         self._start_listener()
 
     def calibrate(self) -> None:
@@ -103,6 +107,10 @@ class GoFaKeyboard(Teleoperator):
         self._listener.start()
 
     def get_action(self) -> dict[str, Any]:
+        if self.target is None:
+            # First call: start exactly where the robot stands now.
+            self.target = self._rws.joint_positions_deg()
+            log.info("Teleop starts at %s", [round(v, 2) for v in self.target])
         now = time.perf_counter()
         # Time since the last call, capped so a pause never turns into a big jump.
         dt = 0.0 if self._last_time is None else min(now - self._last_time, 0.1)
@@ -128,4 +136,5 @@ class GoFaKeyboard(Teleoperator):
         if self._listener is not None:
             self._listener.stop()
             self._listener = None
+        self._rws = None
         self.target = None
