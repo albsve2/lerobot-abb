@@ -2,8 +2,10 @@
 
 Step 1, read only (safe):
     python examples/rws_probe.py
-Step 2, restart the RAPID program from main (the robot will move to hem!):
+Step 2, restart the RAPID program from main:
     python examples/rws_probe.py --restart
+Joint limits from the controller's motion configuration:
+    python examples/rws_probe.py --limits
 
 Prints every request and the controller's answer, so failures can be diagnosed.
 """
@@ -24,6 +26,7 @@ parser.add_argument("--url", default=None, help="e.g. https://127.0.0.1 or https
 parser.add_argument("--user", default="Default User")
 parser.add_argument("--password", default="robotics")
 parser.add_argument("--restart", action="store_true", help="stop, reset PP to main, start")
+parser.add_argument("--limits", action="store_true", help="dump joint limits from MOC/ARM")
 args = parser.parse_args()
 
 s = requests.Session()
@@ -78,3 +81,11 @@ if args.restart:
     time.sleep(0.5)
     r = call("GET", "/rw/rapid/execution", headers=ACCEPT)
     print("      execution:", r.text[:300].replace("\n", " "))
+
+if args.limits:
+    print("\nJoint limits in the motion configuration (MOC / ARM):")
+    r = call("GET", "/rw/cfg/MOC/ARM/instances", headers=ACCEPT)
+    with open("arm_config.json", "w", encoding="utf-8") as f:
+        f.write(r.text)
+    print("      raw answer saved to arm_config.json")
+    print("     ", r.text[:1500].replace("\n", " "))

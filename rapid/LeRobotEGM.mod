@@ -17,18 +17,24 @@ MODULE LeRobotEGM
     ! Seconds a new session may take to start running before it is restarted.
     CONST num start_timeout := 2;
 
-    ! Start pose before EGM takes over (same as the wave system).
+    ! Home pose (same as the wave system). Not used by main: see go_hem.
     CONST jointtarget hem := [[-3.63, 16.33, 45.59, 0.49, 28.76, 90.0],
                               [9E+09,9E+09,9E+09,9E+09,9E+09,9E+09]];
 
+    ! main never moves the robot by itself. EGM starts wherever the robot stands,
+    ! so an automatic restart (for example via RWS) cannot cause an unexpected motion.
     PROC main()
         AccSet 100, 100;
-        MoveAbsJ hem, v100, fine, tool0;
-
         WHILE TRUE DO
             run_session;
             WaitTime 0.5;
         ENDWHILE
+    ENDPROC
+
+    ! Run this on purpose to move to the home pose: set the program pointer to
+    ! go_hem (Program Pointer > Set Program Pointer to Routine) and press Start.
+    PROC go_hem()
+        MoveAbsJ hem, v100, fine, tool0;
     ENDPROC
 
     ! One EGM session. Returns when it never started or when it stopped running.

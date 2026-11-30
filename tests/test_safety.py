@@ -54,3 +54,11 @@ def test_refuses_stale_feedback():
 def test_supports_position_hold():
     assert GoFa.supports_position_hold
     assert all(k.endswith(".pos") for k in GoFa(GoFaConfig()).action_features)
+
+
+def test_targets_stay_inside_joint_limits():
+    robot = make_robot()
+    robot.config.max_joint_step_deg = 1000.0  # isolate the limit check
+    robot.joint_limits_deg = [(-10.0, 10.0)] * 6  # margin 2 -> usable range -8..8
+    sent = robot.send_action({f"j{i}.pos": 50.0 if i % 2 else -50.0 for i in range(1, 7)})
+    assert [sent[f"j{i}.pos"] for i in range(1, 7)] == [8.0, -8.0, 8.0, -8.0, 8.0, -8.0]

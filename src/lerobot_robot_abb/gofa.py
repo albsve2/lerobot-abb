@@ -6,6 +6,7 @@ Gripper and Cartesian mode come in later phases.
 
 from __future__ import annotations
 
+import logging
 from functools import cached_property
 from typing import Any
 
@@ -15,6 +16,8 @@ from lerobot.robots import Robot
 from .config_gofa import GoFaConfig
 from .egm import EgmClient
 from .rws import RwsClient
+
+log = logging.getLogger(__name__)
 
 JOINT_NAMES = [f"j{i}" for i in range(1, 7)]
 
@@ -41,6 +44,7 @@ class GoFa(Robot):
         self.cameras = make_cameras_from_configs(config.cameras)
         self._connected = False
         self._last_target: list[float] | None = None
+        self.joint_limits_deg = config.joint_limits_deg
 
     # ---- features LeRobot uses to build datasets and policies ----
 
@@ -83,6 +87,11 @@ class GoFa(Robot):
         else:
             self.egm.wait_until_running(self.config.connect_timeout_s)
         self._last_target = self.egm.get_feedback()  # start from where the robot is
+        if self.rws is not None:
+            self.joint_limits_deg = self.rws.joint_limits_deg()
+        if self.joint_limits_deg is None:
+            log.warning("No joint limits: set rws_url or joint_limits_deg. "
+                        "Only the controller's own limits protect the robot.")
         for cam in self.cameras.values():
             cam.connect()
         self._connected = True
@@ -128,7 +137,13 @@ class GoFa(Robot):
         goal = [float(action[f"{j}.pos"]) for j in JOINT_NAMES]
         current = self._last_target or self.egm.get_feedback()
 
-        # Safety layer: limit how far one action may move each joint.
+        # Safety layer 1: keep every target inside the joint limits, with a margin.
+        if self.joint_limits_deg is not None:
+            m = self.config.joint_limit_margin_deg
+            goal = [min(max(g, lo + m), hi - m)
+                    for g, (lo, hi) in zip(goal, self.joint_limits_deg)]
+
+        # Safety layer 2: limit how far one action may move each joint.
         step = self.config.max_joint_step_deg
         safe = [c + max(-step, min(step, g - c)) for g, c in zip(goal, current)]
 

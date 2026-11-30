@@ -1,9 +1,12 @@
 """RWS client and the restart path in GoFa.connect(), without a controller."""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from lerobot_robot_abb import GoFa, GoFaConfig
-from lerobot_robot_abb.rws import RwsClient, RwsError
+from lerobot_robot_abb.rws import RwsClient, RwsError, parse_arm_limits
 
 
 class FakeResponse:
@@ -73,6 +76,9 @@ class FakeRws:
         self.egm = egm
         self.restarts = 0
 
+    def joint_limits_deg(self):
+        return [(-170.0, 170.0)] * 6
+
     def restart_rapid(self):
         self.restarts += 1
         self.egm.restarted = True
@@ -93,3 +99,20 @@ def test_connect_without_rws_does_not_restart():
     robot.egm = StuckThenRunningEgm()
     with pytest.raises(TimeoutError):
         robot.connect()
+
+
+def test_parse_limits_from_real_gofa12_answer():
+    data = json.loads((Path(__file__).parent / "data" / "arm_config_gofa12_vc.json").read_text())
+    limits = parse_arm_limits(data)
+    assert [tuple(round(v, 1) for v in lim) for lim in limits] == [
+        (-270.0, 270.0), (-180.0, 180.0), (-225.0, 85.0),
+        (-180.0, 180.0), (-180.0, 180.0), (-270.0, 270.0),
+    ]
+
+
+def test_connect_reads_limits_via_rws():
+    robot = GoFa(GoFaConfig(rws_url="https://127.0.0.1:80"))
+    robot.egm = StuckThenRunningEgm()
+    robot.rws = FakeRws(robot.egm)
+    robot.connect()
+    assert robot.joint_limits_deg == [(-170.0, 170.0)] * 6

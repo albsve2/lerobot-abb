@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 
 import requests
@@ -63,6 +64,11 @@ class RwsClient:
         """For example 'motoron', 'motoroff', 'guardstop', 'emergencystop'."""
         return self._state("/rw/panel/ctrl-state", "ctrlstate")
 
+    def joint_limits_deg(self) -> list[tuple[float, float]]:
+        """Joint limits (lower, upper) in degrees for robot 1, read from MOC / ARM."""
+        return parse_arm_limits(self._request("GET", "/rw/cfg/MOC/ARM/instances",
+                                              headers=_ACCEPT).json())
+
     def restart_rapid(self) -> None:
         """Stop RAPID, move the program pointer to main and start again."""
         log.info("Restarting RAPID from main via RWS")
@@ -78,3 +84,19 @@ class RwsClient:
             "regain": "continue", "execmode": "continue", "cycle": "forever",
             "condition": "none", "stopatbp": "disabled", "alltaskbytsp": "false",
         })
+
+
+def parse_arm_limits(arm_config: dict, robot: str = "rob1") -> list[tuple[float, float]]:
+    """Pick lower/upper_joint_bound (radians) for rob1_1..rob1_6 and return degrees."""
+    limits = {}
+    for res in arm_config["_embedded"]["resources"]:
+        name = res["_title"]
+        if not name.startswith(robot + "_"):
+            continue
+        attrib = {a["_title"]: a["value"] for a in res["attrib"]}
+        lower = math.degrees(float(attrib["lower_joint_bound"]))
+        upper = math.degrees(float(attrib["upper_joint_bound"]))
+        limits[int(name.split("_")[1])] = (lower, upper)
+    if sorted(limits) != list(range(1, 7)):
+        raise RwsError(f"Expected joint limits for {robot}_1..6, got {sorted(limits)}")
+    return [limits[i] for i in range(1, 7)]

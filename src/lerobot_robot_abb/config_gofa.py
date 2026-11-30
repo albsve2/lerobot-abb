@@ -21,6 +21,10 @@ class GoFaConfig(RobotConfig):
 
     # Safety limits applied before anything reaches the EGM thread.
     max_joint_step_deg: float = 2.0  # largest allowed change per action
+    # Joint limits (lower, upper) in degrees. Read from the controller via RWS when
+    # rws_url is set; give them here to use without RWS. Targets stay this far inside.
+    joint_limits_deg: list[tuple[float, float]] | None = None
+    joint_limit_margin_deg: float = 2.0
     watchdog_timeout_s: float = 0.2  # hold position if no new target arrives in time
 
     # Connection health.

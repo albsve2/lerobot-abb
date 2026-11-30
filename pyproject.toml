@@ -26,3 +26,4 @@ lerobot_robot_abb = ["egm/*.proto"]
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["src/lerobot_robot_abb/egm/egm_pb2.py"]
