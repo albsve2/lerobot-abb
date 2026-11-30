@@ -13,6 +13,9 @@ import socket
 import threading
 import time
 
+# perf_counter, not monotonic: on Windows monotonic only ticks every ~15.6 ms,
+# which makes 4 ms EGM intervals look like 0 or 31 ms.
+
 JOINTS = 6
 
 
@@ -55,15 +58,15 @@ class EgmClient:
     def set_target(self, joints_deg: list[float]) -> None:
         with self._lock:
             self._target_deg = list(joints_deg)
-            self._target_time = time.monotonic()
+            self._target_time = time.perf_counter()
 
     def get_feedback(self) -> list[float] | None:
         with self._lock:
             return None if self._feedback_deg is None else list(self._feedback_deg)
 
     def wait_for_feedback(self, timeout_s: float = 5.0) -> list[float]:
-        end = time.monotonic() + timeout_s
-        while time.monotonic() < end:
+        end = time.perf_counter() + timeout_s
+        while time.perf_counter() < end:
             fb = self.get_feedback()
             if fb is not None:
                 return fb
@@ -95,7 +98,7 @@ class EgmClient:
             except socket.timeout:
                 continue
 
-            now = time.monotonic()
+            now = time.perf_counter()
             robot_msg.ParseFromString(data)
             feedback = list(robot_msg.feedBack.joints.joints)[:JOINTS]
 
@@ -120,7 +123,7 @@ class EgmClient:
         self._seq += 1
         msg = egm_pb2.EgmSensor()
         msg.header.seqno = self._seq
-        msg.header.tm = int(time.monotonic() * 1000) & 0xFFFFFFFF
+        msg.header.tm = int(time.perf_counter() * 1000) & 0xFFFFFFFF
         msg.header.mtype = egm_pb2.EgmHeader.MSGTYPE_CORRECTION
         msg.planned.joints.joints.extend(joints_deg)
         return msg.SerializeToString()
