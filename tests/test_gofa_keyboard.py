@@ -11,29 +11,40 @@ def make_teleop():
     return teleop
 
 
-def test_keys_move_their_joint():
+def test_up_and_down_move_the_selected_joint():
     t = make_teleop()
-    t.step({"q", "s"}, shift=False, dt=0.1)  # j1 plus, j2 minus
+    t.step(joint=0, direction=+1, shift=False, dt=0.1)
+    t.step(joint=1, direction=-1, shift=False, dt=0.1)
     assert t.target == [1.0, -1.0, 0.0, 0.0, 0.0, 0.0]
 
 
 def test_shift_is_slow():
     t = make_teleop()
-    t.step({"y"}, shift=True, dt=0.1)
+    t.step(joint=5, direction=+1, shift=True, dt=0.1)
     assert abs(t.target[5] - 0.1) < 1e-9
 
 
-def test_plus_and_minus_cancel():
+def test_no_key_no_motion():
     t = make_teleop()
-    t.step({"e", "d"}, shift=False, dt=0.1)
-    assert t.target[2] == 0.0
+    t.step(joint=2, direction=0, shift=False, dt=0.1)
+    assert t.target == [0.0] * 6
 
 
 def test_target_stops_inside_limits():
     t = make_teleop()
     for _ in range(100):
-        t.step({"r"}, shift=False, dt=0.1)
+        t.step(joint=3, direction=+1, shift=False, dt=0.1)
     assert t.target[3] == 8.0
+
+
+def test_layout_avoids_lerobot_record_keys():
+    import inspect
+
+    from lerobot_teleoperator_gofa_keyboard import gofa_keyboard
+
+    src = inspect.getsource(gofa_keyboard.GoFaKeyboard._start_listener)
+    for used_by_record in ("Key.left", "Key.right", "Key.esc", '"n"', '"r"', '"q"'):
+        assert used_by_record not in src
 
 
 def test_features_match_the_robot():

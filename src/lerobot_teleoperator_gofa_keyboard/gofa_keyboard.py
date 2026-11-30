@@ -1,9 +1,11 @@
 """Jog GoFa joint by joint from the keyboard and produce absolute joint targets.
 
-    joint   1  2  3  4  5  6
-    plus    Q  W  E  R  T  Y
-    minus   A  S  D  F  G  H
-    Shift   slow, for fine positioning
+    1 ... 6     select joint
+    Up / Down   move the selected joint
+    Shift       slow, for fine positioning
+
+The layout avoids the keys lerobot-record listens to itself: Left / Right / Esc and
+n (next), r (re-record), q (quit).
 
 The keys are read globally (pynput), so they also act when the terminal is not in
 focus. Do not type in other windows while the robot is connected.
@@ -11,6 +13,7 @@ focus. Do not type in other windows while the robot is connected.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from typing import Any
@@ -21,8 +24,8 @@ from lerobot_robot_abb.rws import RwsClient
 from .config_gofa_keyboard import GoFaKeyboardConfig
 
 JOINT_NAMES = [f"j{i}" for i in range(1, 7)]
-PLUS_KEYS = "qwerty"
-MINUS_KEYS = "asdfgh"
+
+log = logging.getLogger(__name__)
 
 
 class GoFaKeyboard(Teleoperator):
@@ -34,7 +37,9 @@ class GoFaKeyboard(Teleoperator):
         self.config = config
         self.target: list[float] | None = None
         self.limits: list[tuple[float, float]] | None = None
-        self._pressed: set[str] = set()
+        self.selected = 0  # index of the selected joint, 0 = joint 1
+        self._up = False
+        self._down = False
         self._shift = False
         self._lock = threading.Lock()
         self._listener = None
@@ -77,15 +82,22 @@ class GoFaKeyboard(Teleoperator):
             with self._lock:
                 if key in shift_keys:
                     self._shift = True
-                elif getattr(key, "char", None):
-                    self._pressed.add(key.char.lower())
+                elif key == keyboard.Key.up:
+                    self._up = True
+                elif key == keyboard.Key.down:
+                    self._down = True
+                elif getattr(key, "char", None) in tuple("123456"):
+                    self.selected = int(key.char) - 1
+                    log.info("Selected joint %d", self.selected + 1)
 
         def on_release(key):
             with self._lock:
                 if key in shift_keys:
                     self._shift = False
-                elif getattr(key, "char", None):
-                    self._pressed.discard(key.char.lower())
+                elif key == keyboard.Key.up:
+                    self._up = False
+                elif key == keyboard.Key.down:
+                    self._down = False
 
         self._listener = keyboard.Listener(on_press=on_press, on_release=on_release)
         self._listener.start()
@@ -96,20 +108,18 @@ class GoFaKeyboard(Teleoperator):
         dt = 0.0 if self._last_time is None else min(now - self._last_time, 0.1)
         self._last_time = now
         with self._lock:
-            pressed = set(self._pressed)
-            shift = self._shift
-        self.step(pressed, shift, dt)
+            direction = int(self._up) - int(self._down)
+            joint, shift = self.selected, self._shift
+        self.step(joint, direction, shift, dt)
         return {f"{j}.pos": v for j, v in zip(JOINT_NAMES, self.target)}
 
-    def step(self, pressed: set[str], shift: bool, dt: float) -> None:
-        """Move the target for the keys held during dt seconds. Separate for testing."""
+    def step(self, joint: int, direction: int, shift: bool, dt: float) -> None:
+        """Move one joint's target for dt seconds. Separate for testing."""
         speed = self.config.speed_deg_s * (self.config.slow_factor if shift else 1.0)
         m = self.config.joint_limit_margin_deg
-        for i in range(6):
-            direction = (PLUS_KEYS[i] in pressed) - (MINUS_KEYS[i] in pressed)
-            value = self.target[i] + direction * speed * dt
-            lo, hi = self.limits[i]
-            self.target[i] = min(max(value, lo + m), hi - m)
+        lo, hi = self.limits[joint]
+        value = self.target[joint] + direction * speed * dt
+        self.target[joint] = min(max(value, lo + m), hi - m)
 
     def send_feedback(self, feedback: dict[str, Any]) -> None:
         pass

@@ -3,10 +3,9 @@
 The same loop lerobot-record runs, without recording, to try the controls first:
     python examples/teleop_keyboard.py --rws https://127.0.0.1:80
 
-    joint   1  2  3  4  5  6
-    plus    Q  W  E  R  T  Y
-    minus   A  S  D  F  G  H
-    Shift   slow        Ctrl+C   stop
+    1 ... 6     select joint
+    Up / Down   move the selected joint
+    Shift       slow          Ctrl+C   stop
 
 Keys are read globally, so do not type in other windows while this runs.
 """
@@ -28,7 +27,7 @@ robot = GoFa(GoFaConfig(rws_url=args.rws, connect_timeout_s=60))
 teleop = GoFaKeyboard(GoFaKeyboardConfig(rws_url=args.rws))
 robot.connect()
 teleop.connect()
-print("Ready. Q/A W/S E/D R/F T/G Y/H move joints 1-6, Shift is slow, Ctrl+C stops.")
+print("Ready. 1-6 selects a joint, Up/Down moves it, Shift is slow, Ctrl+C stops.")
 
 dt = 1.0 / args.fps
 next_print = time.perf_counter()
