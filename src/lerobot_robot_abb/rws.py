@@ -64,6 +64,13 @@ class RwsClient:
         """For example 'motoron', 'motoroff', 'guardstop', 'emergencystop'."""
         return self._state("/rw/panel/ctrl-state", "ctrlstate")
 
+    def joint_positions_deg(self, mechunit: str = "ROB_1") -> list[float]:
+        """Current joint angles in degrees (rax_1..rax_6)."""
+        data = self._request("GET", f"/rw/motionsystem/mechunits/{mechunit}/jointtarget",
+                             headers=_ACCEPT).json()
+        state = data["state"][0]
+        return [float(state[f"rax_{i}"]) for i in range(1, 7)]
+
     def joint_limits_deg(self) -> list[tuple[float, float]]:
         """Joint limits (lower, upper) in degrees for robot 1, read from MOC / ARM."""
         return parse_arm_limits(self._request("GET", "/rw/cfg/MOC/ARM/instances",

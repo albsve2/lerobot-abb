@@ -1,0 +1,17 @@
+from dataclasses import dataclass
+
+from lerobot.teleoperators import TeleoperatorConfig
+
+
+@TeleoperatorConfig.register_subclass("gofa_keyboard")
+@dataclass
+class GoFaKeyboardConfig(TeleoperatorConfig):
+    # The teleoperator asks the controller over RWS where the joints are and what the
+    # limits are, because LeRobot never shows a teleoperator the robot's observations.
+    rws_url: str = "https://127.0.0.1:80"
+    rws_user: str = "Default User"
+    rws_password: str = "robotics"
+
+    speed_deg_s: float = 15.0  # joint speed while a key is held
+    slow_factor: float = 0.2  # speed multiplier while Shift is held
+    joint_limit_margin_deg: float = 2.0  # same margin as the robot uses

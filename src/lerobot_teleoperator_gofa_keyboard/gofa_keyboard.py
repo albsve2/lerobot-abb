@@ -1,0 +1,121 @@
+"""Jog GoFa joint by joint from the keyboard and produce absolute joint targets.
+
+    joint   1  2  3  4  5  6
+    plus    Q  W  E  R  T  Y
+    minus   A  S  D  F  G  H
+    Shift   slow, for fine positioning
+
+The keys are read globally (pynput), so they also act when the terminal is not in
+focus. Do not type in other windows while the robot is connected.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any
+
+from lerobot.teleoperators import Teleoperator
+from lerobot_robot_abb.rws import RwsClient
+
+from .config_gofa_keyboard import GoFaKeyboardConfig
+
+JOINT_NAMES = [f"j{i}" for i in range(1, 7)]
+PLUS_KEYS = "qwerty"
+MINUS_KEYS = "asdfgh"
+
+
+class GoFaKeyboard(Teleoperator):
+    config_class = GoFaKeyboardConfig
+    name = "gofa_keyboard"
+
+    def __init__(self, config: GoFaKeyboardConfig):
+        super().__init__(config)
+        self.config = config
+        self.target: list[float] | None = None
+        self.limits: list[tuple[float, float]] | None = None
+        self._pressed: set[str] = set()
+        self._shift = False
+        self._lock = threading.Lock()
+        self._listener = None
+        self._last_time: float | None = None
+
+    @property
+    def action_features(self) -> dict:
+        return {f"{j}.pos": float for j in JOINT_NAMES}
+
+    @property
+    def feedback_features(self) -> dict:
+        return {}
+
+    @property
+    def is_connected(self) -> bool:
+        return self.target is not None
+
+    @property
+    def is_calibrated(self) -> bool:
+        return True
+
+    def connect(self, calibrate: bool = True) -> None:
+        rws = RwsClient(self.config.rws_url, self.config.rws_user, self.config.rws_password)
+        self.target = rws.joint_positions_deg()  # start exactly where the robot stands
+        self.limits = rws.joint_limits_deg()
+        self._start_listener()
+
+    def calibrate(self) -> None:
+        pass
+
+    def configure(self) -> None:
+        pass
+
+    def _start_listener(self) -> None:
+        from pynput import keyboard  # imported here: needs a desktop session
+
+        shift_keys = {keyboard.Key.shift, keyboard.Key.shift_l, keyboard.Key.shift_r}
+
+        def on_press(key):
+            with self._lock:
+                if key in shift_keys:
+                    self._shift = True
+                elif getattr(key, "char", None):
+                    self._pressed.add(key.char.lower())
+
+        def on_release(key):
+            with self._lock:
+                if key in shift_keys:
+                    self._shift = False
+                elif getattr(key, "char", None):
+                    self._pressed.discard(key.char.lower())
+
+        self._listener = keyboard.Listener(on_press=on_press, on_release=on_release)
+        self._listener.start()
+
+    def get_action(self) -> dict[str, Any]:
+        now = time.perf_counter()
+        # Time since the last call, capped so a pause never turns into a big jump.
+        dt = 0.0 if self._last_time is None else min(now - self._last_time, 0.1)
+        self._last_time = now
+        with self._lock:
+            pressed = set(self._pressed)
+            shift = self._shift
+        self.step(pressed, shift, dt)
+        return {f"{j}.pos": v for j, v in zip(JOINT_NAMES, self.target)}
+
+    def step(self, pressed: set[str], shift: bool, dt: float) -> None:
+        """Move the target for the keys held during dt seconds. Separate for testing."""
+        speed = self.config.speed_deg_s * (self.config.slow_factor if shift else 1.0)
+        m = self.config.joint_limit_margin_deg
+        for i in range(6):
+            direction = (PLUS_KEYS[i] in pressed) - (MINUS_KEYS[i] in pressed)
+            value = self.target[i] + direction * speed * dt
+            lo, hi = self.limits[i]
+            self.target[i] = min(max(value, lo + m), hi - m)
+
+    def send_feedback(self, feedback: dict[str, Any]) -> None:
+        pass
+
+    def disconnect(self) -> None:
+        if self._listener is not None:
+            self._listener.stop()
+            self._listener = None
+        self.target = None

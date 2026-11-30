@@ -1,0 +1,75 @@
+"""Keyboard teleoperator logic, without a keyboard or a controller."""
+
+from lerobot_robot_abb.rws import RwsClient
+from lerobot_teleoperator_gofa_keyboard import GoFaKeyboard, GoFaKeyboardConfig
+
+
+def make_teleop():
+    teleop = GoFaKeyboard(GoFaKeyboardConfig(speed_deg_s=10.0, slow_factor=0.1))
+    teleop.target = [0.0] * 6
+    teleop.limits = [(-10.0, 10.0)] * 6  # margin 2 -> usable range -8..8
+    return teleop
+
+
+def test_keys_move_their_joint():
+    t = make_teleop()
+    t.step({"q", "s"}, shift=False, dt=0.1)  # j1 plus, j2 minus
+    assert t.target == [1.0, -1.0, 0.0, 0.0, 0.0, 0.0]
+
+
+def test_shift_is_slow():
+    t = make_teleop()
+    t.step({"y"}, shift=True, dt=0.1)
+    assert abs(t.target[5] - 0.1) < 1e-9
+
+
+def test_plus_and_minus_cancel():
+    t = make_teleop()
+    t.step({"e", "d"}, shift=False, dt=0.1)
+    assert t.target[2] == 0.0
+
+
+def test_target_stops_inside_limits():
+    t = make_teleop()
+    for _ in range(100):
+        t.step({"r"}, shift=False, dt=0.1)
+    assert t.target[3] == 8.0
+
+
+def test_features_match_the_robot():
+    from lerobot_robot_abb import GoFa, GoFaConfig
+
+    assert GoFaKeyboard(GoFaKeyboardConfig()).action_features == GoFa(GoFaConfig()).action_features
+
+
+def test_joint_positions_from_rws(monkeypatch):
+    answer = ('{"state": [{"_type": "ms-jointtarget", "rax_1": "-3.63", "rax_2": "16.33", '
+              '"rax_3": "45.59", "rax_4": "0.49", "rax_5": "28.76", "rax_6": "90.41", '
+              '"eax_a": "0"}]}')
+
+    class R:
+        status_code = 200
+        text = answer
+
+        def json(self):
+            import json
+            return json.loads(answer)
+
+    rws = RwsClient("https://127.0.0.1:80")
+    monkeypatch.setattr(rws.session, "request", lambda *a, **k: R())
+    assert rws.joint_positions_deg() == [-3.63, 16.33, 45.59, 0.49, 28.76, 90.41]
+
+
+def test_lerobot_discovers_both_plugins():
+    """What lerobot-record does: find installed plugins by name, then build from config."""
+    from lerobot.robots import RobotConfig
+    from lerobot.robots.utils import make_robot_from_config
+    from lerobot.teleoperators import TeleoperatorConfig
+    from lerobot.teleoperators.utils import make_teleoperator_from_config
+    from lerobot.utils.import_utils import register_third_party_plugins
+
+    register_third_party_plugins()
+    robot = make_robot_from_config(RobotConfig.get_choice_class("gofa")())
+    teleop = make_teleoperator_from_config(TeleoperatorConfig.get_choice_class("gofa_keyboard")())
+    assert type(robot).__name__ == "GoFa"
+    assert type(teleop).__name__ == "GoFaKeyboard"

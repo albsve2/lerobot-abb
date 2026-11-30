@@ -6,6 +6,8 @@ Step 2, restart the RAPID program from main:
     python examples/rws_probe.py --restart
 Joint limits from the controller's motion configuration:
     python examples/rws_probe.py --limits
+Current joint positions:
+    python examples/rws_probe.py --joints
 
 Prints every request and the controller's answer, so failures can be diagnosed.
 """
@@ -27,6 +29,7 @@ parser.add_argument("--user", default="Default User")
 parser.add_argument("--password", default="robotics")
 parser.add_argument("--restart", action="store_true", help="stop, reset PP to main, start")
 parser.add_argument("--limits", action="store_true", help="dump joint limits from MOC/ARM")
+parser.add_argument("--joints", action="store_true", help="read current joint positions")
 args = parser.parse_args()
 
 s = requests.Session()
@@ -89,3 +92,8 @@ if args.limits:
         f.write(r.text)
     print("      raw answer saved to arm_config.json")
     print("     ", r.text[:1500].replace("\n", " "))
+
+if args.joints:
+    print("\nCurrent joint positions of ROB_1:")
+    r = call("GET", "/rw/motionsystem/mechunits/ROB_1/jointtarget", headers=ACCEPT)
+    print("     ", r.text[:800].replace("\n", " "))

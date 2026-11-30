@@ -3,7 +3,7 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lerobot-robot-abb"
+name = "lerobot_robot_abb"
 version = "0.0.1"
 description = "LeRobot plugin for ABB robots via Externally Guided Motion (EGM). First target: GoFa on OmniCore."
 readme = "README.md"
@@ -13,6 +13,7 @@ dependencies = [
     "lerobot",
     "protobuf>=4.21",
     "requests>=2.31",
+    "pynput>=1.7",
 ]
 
 [project.optional-dependencies]
