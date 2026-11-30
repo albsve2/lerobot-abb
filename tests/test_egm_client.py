@@ -12,7 +12,7 @@ import time
 import pytest
 
 egm_pb2 = pytest.importorskip("lerobot_robot_abb.egm.egm_pb2")
-from lerobot_robot_abb.egm import EgmClient
+from lerobot_robot_abb.egm import EgmClient  # noqa: E402
 
 PORT = 6531
 START = [-3.63, 16.33, 45.59, 0.49, 28.76, 90.0]

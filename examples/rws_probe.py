@@ -57,7 +57,7 @@ for url in candidates:
     except requests.RequestException as err:
         print(f"GET  {url}/rw/system -> {type(err).__name__}")
 if base is None:
-    raise SystemExit("No RWS answer. Try --url with the address RobotStudio shows for the controller.")
+    raise SystemExit("No RWS answer. Try --url with the controller's address.")
 
 print(f"\nRWS answers at {base}\n")
 call("GET", "/rw/system", headers=ACCEPT)

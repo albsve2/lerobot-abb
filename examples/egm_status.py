@@ -41,7 +41,7 @@ print("waiting for EGM packets...")
 while time.perf_counter() < end:
     try:
         data, addr = sock.recvfrom(2048)
-    except socket.timeout:
+    except TimeoutError:
         print("no packets for 5 s, EGM has stopped sending")
         break
     msg.ParseFromString(data)
