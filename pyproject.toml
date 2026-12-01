@@ -7,10 +7,10 @@ name = "lerobot_robot_abb"
 version = "0.0.1"
 description = "LeRobot plugin for ABB robots via Externally Guided Motion (EGM). First target: GoFa on OmniCore."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"  # LeRobot 0.7 needs 3.12
 license = { text = "Apache-2.0" }
 dependencies = [
-    "lerobot[dataset]",
+    "lerobot[dataset]>=0.7",  # plugin discovery and the current Camera API
     "protobuf>=4.21",
     "requests>=2.31",
     "pynput>=1.7",
