@@ -20,8 +20,8 @@ jobs:
 
       - name: Install (CPU-only torch keeps the download small)
         run: |
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[dev]"
+          pip install -e ".[dev]" --extra-index-url https://download.pytorch.org/whl/cpu
+          pip list | grep -E "^torch|nvidia" || true
 
       - name: Build EGM protocol code
         run: |
