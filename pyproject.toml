@@ -20,6 +20,7 @@ dependencies = [
 dev = ["pytest>=8", "ruff>=0.5", "grpcio-tools>=1.60"]
 realsense = ["lerobot[intelrealsense]"]
 viz = ["lerobot[viz]"]
+sim = ["mss>=9.0"]  # screen camera, for recording against RobotStudio
 
 [tool.setuptools.packages.find]
 where = ["src"]

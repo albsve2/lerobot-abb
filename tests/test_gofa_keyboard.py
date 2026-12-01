@@ -105,3 +105,31 @@ def test_start_position_is_read_at_first_action_not_at_connect():
     rws.position[5] = 90.0  # robot.connect() restarted RAPID and the robot moved
     action = t.get_action()
     assert action["j6.pos"] == 90.0
+
+
+def test_home_brings_all_joints_back_together():
+    t = make_teleop()
+    t.config.home_speed_deg_s = 10.0
+    t.home = [0.0] * 6
+    t.target = [4.0, -2.0, 0.0, 0.0, 0.0, 1.0]
+    assert not t.step_home(dt=0.2)  # largest joint moves 2 degrees, the others in step
+    assert t.target == [2.0, -1.0, 0.0, 0.0, 0.0, 0.5]
+    assert t.step_home(dt=0.2)
+    assert t.target == [0.0] * 6
+
+
+def test_home_defaults_to_start_pose_and_runs_in_get_action():
+    class FakeRws:
+        def joint_positions_deg(self):
+            return [10.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+    t = GoFaKeyboard(GoFaKeyboardConfig())
+    t._rws = FakeRws()
+    t.limits = [(-170.0, 170.0)] * 6
+    t.get_action()
+    assert t.home == [10.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    t.target[0] = 10.5
+    t.homing = True
+    t._last_time -= 0.05  # 50 ms since the last call, 1.5 degrees at 30 deg/s
+    assert t.get_action()["j1.pos"] == 10.0
+    assert not t.homing

@@ -4,6 +4,10 @@ The same loop lerobot-record runs, without recording, to try the controls first:
     python examples/teleop_keyboard.py --rws https://127.0.0.1:80
     python examples/teleop_keyboard.py --gripper doGripperClose --gripper-feedback diGripperClosed
     python examples/teleop_keyboard.py --realsense 233622077350 --display
+    python examples/teleop_keyboard.py --screen 100,200,800,600 --display
+
+--screen records part of the screen, such as RobotStudio's 3D view. Find the numbers
+with: python -m lerobot_camera_screen.pick
 
 --display opens LeRobot's viewer (Rerun), the same as lerobot-record --display_data=true.
 It needs: pip install "lerobot[viz]"
@@ -21,6 +25,7 @@ import logging
 import time
 
 from lerobot.cameras.realsense import RealSenseCameraConfig
+from lerobot_camera_screen import ScreenCameraConfig
 from lerobot.utils.visualization_utils import (
     init_visualization,
     log_visualization_data,
@@ -36,6 +41,7 @@ parser.add_argument("--fps", type=float, default=30.0)
 parser.add_argument("--gripper", help="close output, e.g. doGripperClose")
 parser.add_argument("--gripper-feedback", help="closed input, e.g. diGripperClosed")
 parser.add_argument("--realsense", help="serial number, shown by: lerobot-find-cameras realsense")
+parser.add_argument("--screen", help="screen region left,top,width,height")
 parser.add_argument("--display", action="store_true", help="show cameras and joints in Rerun")
 args = parser.parse_args()
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
@@ -43,6 +49,9 @@ logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 cameras = {}
 if args.realsense:
     cameras["front"] = RealSenseCameraConfig(args.realsense, fps=30, width=640, height=480)
+if args.screen:
+    region = [int(v) for v in args.screen.split(",")]
+    cameras["front"] = ScreenCameraConfig(region=region, fps=30, width=640, height=480)
 robot = GoFa(GoFaConfig(rws_url=args.rws, connect_timeout_s=60, cameras=cameras,
                         gripper_close_signal=args.gripper,
                         gripper_closed_signal=args.gripper_feedback))
@@ -62,14 +71,16 @@ try:
         obs = robot.get_observation()
         sent = robot.send_action(teleop.get_action())
         if args.display:
-            log_visualization_data("rerun", observation=obs, action=sent)
+            # JPEG, like lerobot-record --display_compressed_images: raw frames slow the loop.
+            log_visualization_data("rerun", observation=obs, action=sent, compress_images=True)
         loops += 1
         if time.perf_counter() >= next_print:
-            line = "  ".join(f"j{i} {obs[f'j{i}.pos']:7.2f}" for i in range(1, 7))
+            # Short enough not to wrap: a wrapped line breaks the \r overwrite.
+            line = " ".join(f"{obs[f'j{i}.pos']:7.1f}" for i in range(1, 7))
             if "gripper.pos" in obs:
-                line += f"  grip {obs['gripper.pos']:.0f}"
+                line += f" grip {obs['gripper.pos']:.0f}"
             hz = loops / (time.perf_counter() - loop_start)
-            print(f"{line}  {hz:4.1f} Hz", end="\r")
+            print(f"{line} {hz:5.1f} Hz", end="\r")
             next_print += 0.2
         # Sleep what is left of the period, like lerobot-record does.
         time.sleep(max(0.0, dt - (time.perf_counter() - t0)))
