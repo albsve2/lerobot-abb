@@ -21,6 +21,9 @@ class GoFaConfig(RobotConfig):
 
     # Safety limits applied before anything reaches the EGM thread.
     max_joint_step_deg: float = 2.0  # largest allowed change per action
+    # Speed may change at most this fast, so a joint never jumps from rest to full speed
+    # (smooth start and stop even when a policy jumps). Set to 0 to turn it off.
+    max_joint_accel_deg_s2: float = 200.0
     # Joint limits (lower, upper) in degrees. Read from the controller via RWS when
     # rws_url is set; give them here to use without RWS. Targets stay this far inside.
     joint_limits_deg: list[tuple[float, float]] | None = None
@@ -31,6 +34,14 @@ class GoFaConfig(RobotConfig):
     connect_timeout_s: float = 30.0  # how long connect() waits for EGM to start running
     restart_after_s: float = 3.0  # EGM stuck this long while packets arrive: restart via RWS
     feedback_timeout_s: float = 0.1  # older feedback than this counts as lost
+    # If EGM stops during a run (needs rws_url), restart RAPID and carry on, at most this
+    # many times per connection. The robot holds still meanwhile. 0 turns it off.
+    max_recoveries: int = 3
+    # Let connect() switch the motors on via RWS (stop RAPID, Motors On, start RAPID).
+    # Only from "motors off", never from a safety or emergency stop, never during a run.
+    motors_on: bool = False
+    # Log every action: what was asked for and what was sent. For finding problems.
+    log_targets: bool = False
 
     # Gripper on controller I/O, written and read through RWS (needs rws_url).
     # None means no gripper: gripper.pos is then left out of actions and observations.

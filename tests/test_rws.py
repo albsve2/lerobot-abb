@@ -79,6 +79,9 @@ class FakeRws:
     def joint_limits_deg(self):
         return [(-170.0, 170.0)] * 6
 
+    def controller_state(self):
+        return "motoron"
+
     def restart_rapid(self):
         self.restarts += 1
         self.egm.restarted = True

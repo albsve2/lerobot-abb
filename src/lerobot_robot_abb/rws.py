@@ -55,6 +55,9 @@ class RwsClient:
                 hint = (" The signal's Access Level probably only lets RAPID and the FlexPendant"
                         " write it. Set Access Level to All (Configuration > I/O System >"
                         " Signal) and restart the controller.")
+            elif r.status_code == 403 and path == "/rw/panel/ctrl-state":
+                hint = (" The controller only allows Motors On in automatic mode with RAPID"
+                        " stopped.")
             elif r.status_code == 404 and "/iosystem/signals/" in path:
                 hint = " No signal with that name: check the I/O configuration."
             raise RwsError(f"{method} {path} failed ({r.status_code}): {msg}.{hint}")
@@ -94,11 +97,19 @@ class RwsClient:
         self._request("POST", f"/rw/iosystem/signals/{name}/set-value", headers=_FORM,
                       data={"lvalue": str(int(value))})
 
+    def stop_rapid(self) -> None:
+        self._request("POST", "/rw/rapid/execution/stop", headers=_FORM,
+                      data={"stopmode": "stop", "usetsp": "normal"})
+
+    def motors_on(self) -> None:
+        """Switch the motors on. Allowed in automatic mode, with RAPID stopped."""
+        self._request("POST", "/rw/panel/ctrl-state", headers=_FORM,
+                      data={"ctrl-state": "motoron"})
+
     def restart_rapid(self) -> None:
         """Stop RAPID, move the program pointer to main and start again."""
         log.info("Restarting RAPID from main via RWS")
-        self._request("POST", "/rw/rapid/execution/stop", headers=_FORM,
-                      data={"stopmode": "stop", "usetsp": "normal"})
+        self.stop_rapid()
         time.sleep(0.3)
         self._request("POST", "/rw/mastership/edit/request", headers=_FORM)
         try:

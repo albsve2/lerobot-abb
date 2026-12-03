@@ -22,8 +22,9 @@ class FakeEgm:
         self.target = joints
 
 
-def make_robot(**egm_kwargs):
-    robot = GoFa(GoFaConfig(max_joint_step_deg=2.0))
+def make_robot(accel=0.0, **egm_kwargs):
+    # accel=0 turns the acceleration limit off, so each test checks one layer.
+    robot = GoFa(GoFaConfig(max_joint_step_deg=2.0, max_joint_accel_deg_s2=accel))
     robot.egm = FakeEgm(**egm_kwargs)
     robot._last_target = [0.0] * 6
     return robot
@@ -62,3 +63,38 @@ def test_targets_stay_inside_joint_limits():
     robot.joint_limits_deg = [(-10.0, 10.0)] * 6  # margin 2 -> usable range -8..8
     sent = robot.send_action({f"j{i}.pos": 50.0 if i % 2 else -50.0 for i in range(1, 7)})
     assert [sent[f"j{i}.pos"] for i in range(1, 7)] == [8.0, -8.0, 8.0, -8.0, 8.0, -8.0]
+
+
+def test_nan_and_inf_hold_the_joint():
+    robot = make_robot()
+    action = {f"j{i}.pos": 0.0 for i in range(1, 7)}
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        action["j3.pos"] = bad
+        sent = robot.send_action(action)
+        assert sent["j3.pos"] == 0.0  # held, not moved
+
+
+def test_acceleration_starts_gently():
+    robot = make_robot(accel=200.0)
+    far = {f"j{i}.pos": 90.0 for i in range(1, 7)}
+    first = robot.send_action(far)["j1.pos"]
+    # From rest, one 1/30 s action may reach 200 * (1/30) deg/s, so move 200/900 deg.
+    assert 0 < first <= 200 / 900 + 1e-9
+    last = first
+    for _ in range(10):
+        robot._last_action_time -= 1 / 30  # as if 1/30 s had passed
+        now = robot.send_action(far)["j1.pos"]
+        assert now - last > (last - 0) / 10  # keeps speeding up
+        assert now - last <= 2.0  # never more than the step limit
+        last = now
+
+
+def test_acceleration_brakes_before_the_goal():
+    robot = make_robot(accel=200.0)
+    goal = {f"j{i}.pos": 5.0 for i in range(1, 7)}
+    positions = []
+    for _ in range(120):
+        positions.append(robot.send_action(goal)["j1.pos"])
+        robot._last_action_time -= 1 / 30
+    assert max(positions) <= 5.0 + 0.05  # no real overshoot
+    assert abs(positions[-1] - 5.0) < 0.01  # and it gets there

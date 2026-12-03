@@ -58,7 +58,8 @@ This package lets a neural network move an industrial robot. Read this first.
   cleared cell, with someone holding the emergency stop.
 - The package limits every action: targets are kept inside the controller's joint
   limits with a margin, each joint may move at most `max_joint_step_deg` (2°) per
-  action, and the robot holds still if Python stops sending (`watchdog_timeout_s`,
+  action, speed changes gradually (`max_joint_accel_deg_s2`), non-finite values hold
+  the joint, and the robot holds still if Python stops sending (`watchdog_timeout_s`,
   0.2 s). The RAPID module adds `\MaxSpeedDeviation`. **These limits do not replace a
   risk assessment.** GoFa's collaborative safety functions and your cell's safety system
   remain the real protection.
@@ -89,14 +90,16 @@ and from the controller.
 ```
 
 The EGM thread is independent of LeRobot's 30 Hz loop, so a slow policy step can never
-starve the controller. If EGM stops (for example after a pause in Python), `connect()`
-notices and restarts the RAPID program through RWS.
+starve the controller. If EGM stops anyway, at connect or during a run, the robot class
+restarts the RAPID program through RWS and continues from where the robot stands. Motors
+are never switched on during a run: if they went off, a person should look first.
 
 ## Features
 
 - Joint position control over EGM at 250 Hz, with a watchdog
 - Safety layer: joint limits read from the controller, per-action step limit
-- Self-healing: detects a stopped EGM session and restarts RAPID via RWS
+- Self-healing: restarts a stopped EGM session via RWS, at connect and during a run,
+  while the robot holds still
 - Binary gripper on controller I/O (for example Zimmer via an IO-Link to digital I/O
   module), `gripper.pos` in actions and observations
 - Keyboard teleoperator (`gofa_keyboard`) with a home key for resets between episodes
@@ -316,12 +319,16 @@ simulation is for testing the pipeline and the safety layer.
 | `rws_url` | `None` | e.g. `https://192.168.125.1`. Needed for restart, joint limits and gripper |
 | `rws_user`, `rws_password` | `Default User`, `robotics` | RWS account |
 | `max_joint_step_deg` | `2.0` | largest change per action and joint |
+| `max_joint_accel_deg_s2` | `200` | speed changes gradually and joints brake before their goal; `0` turns it off |
 | `joint_limits_deg` | `None` | `[(lo, hi), ...]` in degrees; read from the controller if `rws_url` is set |
 | `joint_limit_margin_deg` | `2.0` | targets stay this far inside the limits |
 | `watchdog_timeout_s` | `0.2` | hold position if no new target arrives |
 | `connect_timeout_s` | `30` | how long `connect()` waits for EGM |
 | `restart_after_s` | `3.0` | EGM stuck this long: restart RAPID via RWS |
 | `feedback_timeout_s` | `0.1` | older feedback is treated as lost |
+| `max_recoveries` | `3` | if EGM stops during a run, restart RAPID and carry on, at most this often |
+| `motors_on` | `false` | let `connect()` switch the motors on (never from a safety stop, never mid-run) |
+| `log_targets` | `false` | log every action: what was asked for and what was sent |
 | `gripper_close_signal` | `None` | output, 1 closes. `None`: no gripper |
 | `gripper_open_signal` | `None` | output kept opposite to close, if wired |
 | `gripper_closed_signal` | `None` | input, 1 when closed; otherwise the command is reported |
@@ -351,7 +358,7 @@ Camera `type: screen`
 | Symptom | Cause and fix |
 | --- | --- |
 | `Waiting for EGM: no packets yet` | RAPID is not running, the UDP device points at the wrong IP/port, or the firewall blocks UDP 6510 |
-| Packets arrive, `MCI_STOPPED`, `MOTORS_OFF` | Motors are off. Stop RAPID, turn Motors On, then start again |
+| `MotorsOffError: Controller state is 'motoroff'` | Motors are off, for example after restarting RobotStudio. Turn them on, or use `--robot.motors_on=true` |
 | `Motors On` is refused | RAPID is running. Stop it first |
 | RWS `403 ... held by someone else` | RobotStudio or the FlexPendant holds write access. Release it |
 | RWS `403` when setting a signal | The signal's Access Level is `Default`. Set it to `All` |

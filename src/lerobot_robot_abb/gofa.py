@@ -8,6 +8,8 @@ Cartesian mode comes in a later phase.
 from __future__ import annotations
 
 import logging
+import math
+import time
 from functools import cached_property
 from typing import Any
 
@@ -26,6 +28,17 @@ JOINT_NAMES = [f"j{i}" for i in range(1, 7)]
 
 class EgmNotRunningError(RuntimeError):
     """EGM stopped using our targets, or the controller went quiet."""
+
+
+class MotorsOffError(EgmNotRunningError):
+    """The motors are off (or a stop is active), so EGM cannot run."""
+
+
+_MOTORS_HINT = (
+    " Switch the motors on (RobotStudio: Control Panel; real robot: FlexPendant), or set"
+    " --robot.motors_on=true to let connect() do it. If they went off by themselves,"
+    " check the event log first: a protective stop needs a person to look."
+)
 
 
 class GoFa(Robot):
@@ -56,7 +69,11 @@ class GoFa(Robot):
             )
         self.cameras = make_cameras_from_configs(config.cameras)
         self._connected = False
+        self._recoveries = 0  # EGM restarts during this connection
         self._last_target: list[float] | None = None
+        self._velocity = [0.0] * 6  # deg/s per joint, as sent
+        self._last_action_time: float | None = None
+        self._last_nan_warning = float("-inf")
         self.joint_limits_deg = config.joint_limits_deg
 
     # ---- features LeRobot uses to build datasets and policies ----
@@ -91,19 +108,9 @@ class GoFa(Robot):
 
     def connect(self, calibrate: bool = True) -> None:
         self.egm.start()
-        # Wait until EGM is really using our targets, not just streaming positions.
-        # Until then the EGM thread answers with the robot's own position, so nothing moves.
-        if self.rws is not None:
-            try:
-                self.egm.wait_until_running(self.config.restart_after_s)
-            except TimeoutError:
-                # Known controller behaviour: after the PC stops answering, EGM stays
-                # MCI_STOPPED and RAPID cannot see it. A fresh RAPID start fixes it.
-                self.rws.restart_rapid()
-                self.egm.wait_until_running(self.config.connect_timeout_s)
-        else:
-            self.egm.wait_until_running(self.config.connect_timeout_s)
-        self._last_target = self.egm.get_feedback()  # start from where the robot is
+        self._recoveries = 0
+        self._start_egm(may_switch_motors_on=self.config.motors_on)
+        self._restart_motion()
         if self.rws is not None:
             self.joint_limits_deg = self.rws.joint_limits_deg()
         if self.joint_limits_deg is None:
@@ -124,7 +131,7 @@ class GoFa(Robot):
         pass
 
     def configure(self) -> None:
-        pass  # later: start RAPID and switch motors on via RWS
+        pass
 
     def disconnect(self) -> None:
         self.egm.stop()
@@ -136,14 +143,57 @@ class GoFa(Robot):
 
     # ---- control ----
 
-    def _check_egm(self) -> None:
+    def _start_egm(self, may_switch_motors_on: bool) -> None:
+        """Bring EGM to MCI_RUNNING. Never moves the robot: until EGM runs, the EGM thread
+        answers with the robot's own position, and RAPID's main has no motion of its own."""
+        if self.rws is None:
+            self.egm.wait_until_running(self.config.connect_timeout_s)
+            return
+        state = self.rws.controller_state()
+        if state != "motoron":
+            if not (may_switch_motors_on and state == "motoroff"):
+                raise MotorsOffError(f"Controller state is '{state}', EGM needs the motors "
+                                     f"on.{_MOTORS_HINT}")
+            log.info("Motors are off: switching them on via RWS (motors_on=true)")
+            self.rws.stop_rapid()  # the controller refuses Motors On while RAPID runs
+            self.rws.motors_on()
+            self.rws.restart_rapid()
+        try:
+            self.egm.wait_until_running(self.config.restart_after_s)
+        except TimeoutError:
+            # Known controller behaviour: after the PC stops answering, EGM stays
+            # MCI_STOPPED and RAPID cannot see it. A fresh RAPID start fixes it.
+            self.rws.restart_rapid()
+            self.egm.wait_until_running(self.config.connect_timeout_s)
+
+    def _egm_problem(self) -> str | None:
         age = self.egm.feedback_age()
         if age > self.config.feedback_timeout_s:
-            raise EgmNotRunningError(f"No EGM packets for {age:.2f} s. Has RAPID stopped?")
+            return f"No EGM packets for {age:.2f} s. Has RAPID stopped?"
         if self.egm.mci_state != "MCI_RUNNING":
-            raise EgmNotRunningError(
-                f"EGM reports {self.egm.mci_state}: the robot is not following targets."
-            )
+            return f"EGM reports {self.egm.mci_state}: the robot is not following targets."
+        return None
+
+    def _check_egm(self) -> None:
+        problem = self._egm_problem()
+        if problem is None:
+            return
+        if self.rws is None or self._recoveries >= self.config.max_recoveries:
+            raise EgmNotRunningError(problem)
+        # Restart RAPID and carry on. The robot holds still meanwhile, and motors are
+        # never switched on here: if they went off during a run, a person should look.
+        self._recoveries += 1
+        log.warning("%s Recovering (%d of %d): restarting RAPID, the robot holds still.",
+                    problem, self._recoveries, self.config.max_recoveries)
+        self._start_egm(may_switch_motors_on=False)
+        self._restart_motion()
+        log.info("EGM running again")
+
+    def _restart_motion(self) -> None:
+        """Continue from where the robot really is, at rest, so nothing can jump."""
+        self._last_target = self.egm.get_feedback()
+        self._velocity = [0.0] * 6
+        self._last_action_time = None
 
     def get_observation(self) -> dict[str, Any]:
         self._check_egm()
@@ -157,8 +207,23 @@ class GoFa(Robot):
 
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
         self._check_egm()
-        goal = [float(action[f"{j}.pos"]) for j in JOINT_NAMES]
+        asked = [float(action[f"{j}.pos"]) for j in JOINT_NAMES]
         current = self._last_target or self.egm.get_feedback()
+        now = time.perf_counter()
+        if self._last_action_time is None or now - self._last_action_time > 0.2:
+            self._velocity = [0.0] * 6  # first action, or after a pause: start from rest
+            dt = 1 / 30
+        else:
+            dt = max(now - self._last_action_time, 1e-3)
+        self._last_action_time = now
+
+        # Safety layer 0: a NaN or infinite value means "stay where you are".
+        goal = [g if math.isfinite(g) else c for g, c in zip(asked, current)]
+        if goal != asked and now - self._last_nan_warning > 5.0:
+            self._last_nan_warning = now  # once per 5 s, a broken policy repeats it
+            log.warning("Non-finite action %s: holding those joints. Often a joint "
+                        "that never moved in the dataset (std 0): see "
+                        "examples/floor_stats.py", asked)
 
         # Safety layer 1: keep every target inside the joint limits, with a margin.
         if self.joint_limits_deg is not None:
@@ -168,8 +233,29 @@ class GoFa(Robot):
 
         # Safety layer 2: limit how far one action may move each joint.
         step = self.config.max_joint_step_deg
-        safe = [c + max(-step, min(step, g - c)) for g, c in zip(goal, current)]
+        delta = [max(-step, min(step, g - c)) for g, c in zip(goal, current)]
 
+        # Safety layer 3: limit acceleration. Speed changes gradually, and each joint
+        # brakes in time to stop at its goal instead of stopping dead.
+        accel = self.config.max_joint_accel_deg_s2
+        if accel > 0:
+            dv = accel * dt
+            for i, (d, g, c) in enumerate(zip(delta, goal, current)):
+                v_want = d / dt
+                # Fastest speed that can still stop at g: this step's distance plus the
+                # braking distance v^2 / 2a must fit in what is left.
+                rest = abs(g - c)
+                v_brake = accel * (-dt + math.sqrt(dt * dt + 2 * rest / accel))
+                v_want = math.copysign(min(abs(v_want), v_brake), v_want)
+                v_prev = self._velocity[i]
+                v = max(v_prev - dv, min(v_prev + dv, v_want))
+                delta[i] = v * dt
+        safe = [c + d for c, d in zip(current, delta)]
+        self._velocity = [d / dt for d in delta]
+
+        if self.config.log_targets:
+            log.info("asked %s sent %s", [round(v, 2) for v in asked],
+                     [round(v, 2) for v in safe])
         self.egm.set_target(safe)
         self._last_target = safe
         sent = {f"{j}.pos": v for j, v in zip(JOINT_NAMES, safe)}
