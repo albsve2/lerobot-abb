@@ -72,8 +72,9 @@ def test_waits_until_running_and_follows_target(setup):
 
     target = list(START)
     target[5] = 95.0
-    end = time.perf_counter() + 1.0
-    while time.perf_counter() < end:
+    # Poll until there, with a generous limit: a busy CI machine runs the fake slowly.
+    end = time.perf_counter() + 5.0
+    while time.perf_counter() < end and abs(client.get_feedback()[5] - 95.0) >= 0.1:
         client.set_target(target)
         time.sleep(0.03)
     assert abs(client.get_feedback()[5] - 95.0) < 0.1

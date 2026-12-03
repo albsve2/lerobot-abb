@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "lerobot-abb: ABB robots in Hugging Face LeRobot"
+type: software
+authors:
+  - family-names: Svensson
+    given-names: Albin
+    affiliation: "Uppsala University"
+repository-code: "https://github.com/albsve2/lerobot-abb"
+license: Apache-2.0
+version: 0.0.1
+date-released: "2026-12-02"
+keywords:
+  - robotics
+  - LeRobot
+  - ABB
+  - GoFa
+  - Externally Guided Motion
+  - imitation learning

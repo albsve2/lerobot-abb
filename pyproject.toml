@@ -5,10 +5,23 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lerobot_robot_abb"
 version = "0.0.1"
-description = "LeRobot plugin for ABB robots via Externally Guided Motion (EGM). First target: GoFa on OmniCore."
+description = "ABB robots in Hugging Face LeRobot, over Externally Guided Motion (EGM) and Robot Web Services. First target: GoFa on OmniCore."
 readme = "README.md"
 requires-python = ">=3.12"  # LeRobot 0.7 needs 3.12
 license = { text = "Apache-2.0" }
+authors = [{ name = "Albin Svensson" }]
+keywords = ["robotics", "lerobot", "abb", "gofa", "egm", "imitation-learning"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "lerobot[dataset]>=0.7",  # plugin discovery and the current Camera API
     "protobuf>=4.21",
@@ -21,6 +34,11 @@ dev = ["pytest>=8", "ruff>=0.5", "grpcio-tools>=1.60"]
 realsense = ["lerobot[intelrealsense]"]
 viz = ["lerobot[viz]"]
 sim = ["mss>=9.0"]  # screen camera, for recording against RobotStudio
+train = ["lerobot[training]"]  # lerobot-train
+
+[project.urls]
+Homepage = "https://github.com/albsve2/lerobot-abb"
+Issues = "https://github.com/albsve2/lerobot-abb/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]

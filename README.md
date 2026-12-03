@@ -1,39 +1,431 @@
-# lerobot-robot-abb
+# lerobot-abb
 
-LeRobot plugin for ABB robots over Externally Guided Motion (EGM). First target: GoFa on OmniCore.
+[![Tests](https://github.com/albsve2/lerobot-abb/actions/workflows/tests.yml/badge.svg)](https://github.com/albsve2/lerobot-abb/actions/workflows/tests.yml)
+![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)
+![Python](https://img.shields.io/badge/Python-3.12%2B-blue.svg)
+![LeRobot](https://img.shields.io/badge/LeRobot-0.7-yellow.svg)
 
-Status: early development, joint mode only.
+**lerobot-abb** makes ABB collaborative robots first-class robots in
+[Hugging Face LeRobot](https://github.com/huggingface/lerobot). Record datasets, train
+policies such as ACT, and run them on the robot with LeRobot's own tools
+(`lerobot-record`, `lerobot-train`, `lerobot-rollout`), without ROS.
+
+It talks to the controller over **Externally Guided Motion (EGM)** at 250 Hz for motion,
+and over **Robot Web Services (RWS)** for everything else: restarting RAPID, reading
+joint limits and switching I/O signals such as a gripper. First target: **GoFa
+(CRB 15000) on OmniCore**.
+
+```bash
+lerobot-record \
+  --robot.type=gofa --robot.rws_url=https://192.168.125.1 \
+  --robot.cameras="{ front: {type: intelrealsense, serial_number_or_name: '...', width: 640, height: 480, fps: 30} }" \
+  --teleop.type=gofa_keyboard --teleop.rws_url=https://192.168.125.1 \
+  --dataset.repo_id=you/gofa_task --dataset.single_task="Pick the cube" \
+  --dataset.num_episodes=50
+```
+
+> **Status: early development (0.0.x).** Teleoperation, recording and training are
+> tested against a virtual GoFa 12 (RobotWare 7.18) in RobotStudio; policy rollout and
+> tests on a physical GoFa are in progress. Expect breaking changes until 0.1.
+
+## Contents
+
+- [Safety](#safety)
+- [How it works](#how-it-works)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Controller setup](#controller-setup)
+- [Quick start](#quick-start)
+- [Record a dataset](#record-a-dataset)
+- [Train a policy](#train-a-policy)
+- [Run a policy](#run-a-policy)
+- [Simulation with RobotStudio](#simulation-with-robotstudio)
+- [Configuration](#configuration)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License](#license)
+- [Citation](#citation)
+- [Acknowledgements](#acknowledgements)
+
+## Safety
+
+This package lets a neural network move an industrial robot. Read this first.
+
+- **Try everything in RobotStudio first**, then on the real robot at low speed, in a
+  cleared cell, with someone holding the emergency stop.
+- The package limits every action: targets are kept inside the controller's joint
+  limits with a margin, each joint may move at most `max_joint_step_deg` (2°) per
+  action, and the robot holds still if Python stops sending (`watchdog_timeout_s`,
+  0.2 s). The RAPID module adds `\MaxSpeedDeviation`. **These limits do not replace a
+  risk assessment.** GoFa's collaborative safety functions and your cell's safety system
+  remain the real protection.
+- No automatic action moves the robot: connecting, restarting RAPID or reconnecting
+  leaves it where it stands, and the gripper keeps its state.
+- Measure your tool and run ABB's `LoadIdentify` before running on hardware. Wrong load
+  data weakens GoFa's collision detection.
+
+The software is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)).
+You are responsible for the safe operation of your robot.
+
+## How it works
+
+LeRobot only sees dictionaries of numbers and images. This package translates them to
+and from the controller.
+
+```
+ LeRobot (record / train / rollout)
+        │  {"j1.pos": 12.3, ..., "gripper.pos": 1.0, "front": image}
+        ▼
+ GoFa robot class ──── safety layer: joint limits, max step, stale-feedback check
+        │
+        ├── EgmClient thread ◄──── UDP, 250 Hz ────► RAPID: EGMRunJoint (LeRobotEGM.mod)
+        │      answers every packet with the latest safe target, holds if none
+        │
+        └── RWS client ◄──────── HTTPS ───────────► controller web services
+               restart RAPID, read joint limits, read/write I/O signals
+```
+
+The EGM thread is independent of LeRobot's 30 Hz loop, so a slow policy step can never
+starve the controller. If EGM stops (for example after a pause in Python), `connect()`
+notices and restarts the RAPID program through RWS.
+
+## Features
+
+- Joint position control over EGM at 250 Hz, with a watchdog
+- Safety layer: joint limits read from the controller, per-action step limit
+- Self-healing: detects a stopped EGM session and restarts RAPID via RWS
+- Binary gripper on controller I/O (for example Zimmer via an IO-Link to digital I/O
+  module), `gripper.pos` in actions and observations
+- Keyboard teleoperator (`gofa_keyboard`) with a home key for resets between episodes
+- Screen camera (`screen`) that records part of the screen, for training against
+  RobotStudio before you have robot time
+- Works with any LeRobot camera (RealSense, OpenCV, ...) and policy (ACT, diffusion, ...)
+- Discovered by LeRobot automatically: no changes to LeRobot itself
 
 ## Requirements
 
-- ABB GoFa (CRB 15000) on OmniCore with the EGM option
-- A PC on the same network as the controller
-- Python 3.10+
+| | |
+| --- | --- |
+| Robot | ABB GoFa CRB 15000 (tested: GoFa 12) |
+| Controller | OmniCore, RobotWare 7 (tested: 7.18) |
+| Controller options | **3124-1 Externally Guided Motion**. RWS is included in RobotWare 7 |
+| PC | Windows or Linux, wired Ethernet to the controller (or RobotStudio on the same PC) |
+| Python | 3.12 or newer (LeRobot 0.7 requires it) |
+| LeRobot | 0.7 or newer |
+| Training | An NVIDIA GPU is strongly recommended |
 
-## Install
+## Installation
 
 ```bash
-git clone https://github.com/<you>/lerobot-abb.git
+git clone https://github.com/albsve2/lerobot-abb.git
 cd lerobot-abb
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
 
-Build the Python code from `egm.proto` (ABB's EGM protocol, taken from
-[abb_libegm](https://github.com/ros-industrial/abb_libegm), BSD 3-Clause):
+Generate the Python code for ABB's EGM protocol (needed once, and after updating
+`egm.proto`):
 
 ```bash
 python -m grpc_tools.protoc -I src/lerobot_robot_abb/egm \
   --python_out=src/lerobot_robot_abb/egm src/lerobot_robot_abb/egm/egm.proto
 ```
 
-## Use
+Optional extras:
 
-LeRobot finds the plugin automatically because the package name starts with `lerobot_robot_`:
+| Extra | Installs | For |
+| --- | --- | --- |
+| `realsense` | `lerobot[intelrealsense]` | Intel RealSense cameras |
+| `viz` | `lerobot[viz]` | Live view in Rerun (`--display_data=true`) |
+| `sim` | `mss` | Screen camera for RobotStudio |
+| `dev` | pytest, ruff, grpcio-tools | Tests and the protocol build above |
 
 ```bash
-lerobot-record --robot.type=gofa --robot.egm_port=6510 ...
+pip install -e ".[dev,realsense,viz,sim]"
+pip install "lerobot[training]"     # for lerobot-train
 ```
+
+**GPU for training.** On Windows, pip installs a CPU-only PyTorch by default. Install a
+CUDA build that matches your GPU and LeRobot's limits, for example:
+
+```bash
+pip install --force-reinstall --no-deps torch==2.14.1 torchvision==0.29.1 \
+  --index-url https://download.pytorch.org/whl/cu130
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+RTX 50-series GPUs need CUDA 12.8 or newer, and CUDA 13 needs NVIDIA driver 580 or newer.
+
+## Controller setup
+
+Done once per controller, in RobotStudio (with write access) or on the FlexPendant.
+
+1. **Check the EGM option.** *Controller → Properties → Installed options* should list
+   *3124-1 Externally Guided Motion*. A virtual controller needs it too: add it with
+   *Modify Installation*.
+2. **Add a UDP device for the PC.** *Configuration → Communication → UDP Unicast
+   Device → New*:
+
+   | Field | Value |
+   | --- | --- |
+   | Name | `LeRobotPC` |
+   | Remote Address | the PC's IP (virtual controller: `127.0.0.1`) |
+   | Remote Port Number | `6510` |
+
+   Restart the controller. A "Reset System" restores the old configuration, so save
+   the Communication parameters (*Save Parameters*) and keep the file.
+3. **Load the RAPID module.** Load [`rapid/LeRobotEGM.mod`](rapid/LeRobotEGM.mod) into
+   `T_ROB1` with *Load Module* (not *Load Program*). It uses the `default` External
+   Motion Interface Data that every controller has.
+4. **Set the tool.** Edit `tZimmer` in the module (or replace it with your tool):
+   TCP and load data must be right for collision detection.
+5. **Set the program pointer to main** and start RAPID. The robot does not move: `main`
+   only waits for the PC. `go_hem` (home) runs only when you call it explicitly.
+6. **RWS user.** The default is user `Default User` with password `robotics`. If your
+   controller uses another account, pass `--robot.rws_user` and `--robot.rws_password`.
+7. **Firewall.** Allow incoming UDP on port 6510 on the PC.
+
+**Gripper (optional).** Create the gripper's signals in *Configuration → I/O System →
+Signal*, and set **Access Level to `All`** on the outputs, otherwise RWS may read but not
+write them. To test without hardware, create virtual signals (no device) and a cross
+connection from the output to the input:
+
+```bash
+python examples/rws_probe.py --signal doGripperClose --set 1 --also diGripperClosed
+```
+
+## Quick start
+
+With the controller running `LeRobotEGM.mod` (RobotStudio: `--rws https://127.0.0.1:80`):
+
+```bash
+# 1. Does EGM reach the PC? Prints motor state, EGM state and joint 6.
+python examples/egm_status.py --seconds 10
+
+# 2. Timing: packet interval and jitter.
+python examples/measure_jitter.py --seconds 60
+
+# 3. Small motion: joint 6 ±10° for 30 s.
+python examples/wiggle_joint.py --joint 6 --amplitude 10 --seconds 30 --rws https://127.0.0.1:80
+
+# 4. Drive the robot from the keyboard.
+python examples/teleop_keyboard.py --rws https://127.0.0.1:80
+```
+
+Add `--gripper doGripperClose --gripper-feedback diGripperClosed` for a gripper,
+`--realsense SERIAL` or `--screen LEFT,TOP,WIDTH,HEIGHT` for a camera, and `--display` for
+a live view in Rerun.
+
+Keyboard teleoperation (`gofa_keyboard`):
+
+| Key | Action |
+| --- | --- |
+| `1` to `6` | select joint |
+| `↑` / `↓` | move the selected joint (15 °/s) |
+| `Shift` | slow (20 %) |
+| `Space` | open / close the gripper (with `gripper_signal`) |
+| `h` | drive all joints back home; `↑` or `↓` cancels |
+
+The layout avoids the keys `lerobot-record` listens to (`←`, `→`, `Esc`, `n`, `r`, `q`).
+Keys are read globally, so do not type in other windows while recording.
+
+## Record a dataset
+
+```bash
+lerobot-record \
+  --robot.type=gofa --robot.rws_url=https://127.0.0.1:80 \
+  --robot.gripper_close_signal=doGripperClose --robot.gripper_closed_signal=diGripperClosed \
+  --robot.cameras="{ front: {type: intelrealsense, serial_number_or_name: '233622077350', width: 640, height: 480, fps: 30} }" \
+  --teleop.type=gofa_keyboard --teleop.gripper_signal=doGripperClose \
+  --dataset.repo_id=you/gofa_pick --dataset.single_task="Pick the cube" \
+  --dataset.num_episodes=50 --dataset.episode_time_s=20 --dataset.reset_time_s=20 \
+  --dataset.push_to_hub=false
+```
+
+Leave out the gripper flags if you have no gripper. During the reset time, press `h` to
+drive home, reset the scene and press `→` to start the next episode. LeRobot 0.7 adds a
+timestamp to the dataset name, for example `gofa_pick_20261201_164051`; local datasets
+are stored in `~/.cache/huggingface/lerobot/`.
+
+Each frame stores `observation.state` and `action` as `[j1 … j6]` in degrees, plus
+`gripper.pos` (0 open, 1 closed) when a gripper is configured, and one video per camera.
+
+## Train a policy
+
+Standard LeRobot training. ACT is a good first policy:
+
+```bash
+lerobot-train \
+  --dataset.repo_id=you/gofa_pick_20261201_164051 \
+  --policy.type=act --policy.device=cuda --policy.use_amp=true \
+  --policy.push_to_hub=false \
+  --output_dir=outputs/train/act_gofa_pick --steps=30000 --batch_size=8
+```
+
+On an RTX 5080 Laptop GPU, ACT trains at about 15 steps/s with `use_amp`.
+On Windows, turn on **Developer Mode** (*Settings → System → For developers*), otherwise
+LeRobot cannot create the `last` checkpoint link and stops at the first save.
+
+## Run a policy
+
+```bash
+lerobot-rollout --strategy.type=base \
+  --policy.path=outputs/train/act_gofa_pick/checkpoints/030000/pretrained_model \
+  --robot.type=gofa --robot.rws_url=https://127.0.0.1:80 \
+  --robot.gripper_close_signal=doGripperClose --robot.gripper_closed_signal=diGripperClosed \
+  --robot.cameras="{ front: {type: intelrealsense, serial_number_or_name: '233622077350', width: 640, height: 480, fps: 30} }" \
+  --task="Pick the cube" --duration=30
+```
+
+The robot, cameras and gripper must be configured exactly as when the dataset was
+recorded. All safety limits apply to policy actions too. `Ctrl+C` stops.
+
+## Simulation with RobotStudio
+
+A virtual controller runs the same RobotWare as the real one, so everything above works
+against RobotStudio with `rws_url=https://127.0.0.1:80` (RWS 2.0 answers HTTPS on port 80
+there) and the UDP device pointing at `127.0.0.1`.
+
+To train in simulation, use the **screen camera**: it records part of the screen, such
+as RobotStudio's 3D view.
+
+```bash
+python -m lerobot_camera_screen.pick       # drag a box over the 3D view, prints the region
+python examples/teleop_keyboard.py --screen 243,283,1185,889
+```
+
+```bash
+--robot.cameras="{ front: {type: screen, region: [243, 283, 1185, 889], width: 640, height: 480, fps: 30} }"
+```
+
+Keep the 3D view fixed and uncovered while recording: other windows over the region are
+recorded too. A policy trained on RobotStudio images will not work on a real camera; the
+simulation is for testing the pipeline and the safety layer.
+
+## Configuration
+
+`--robot.type=gofa`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `egm_port` | `6510` | UDP port the PC listens on |
+| `rws_url` | `None` | e.g. `https://192.168.125.1`. Needed for restart, joint limits and gripper |
+| `rws_user`, `rws_password` | `Default User`, `robotics` | RWS account |
+| `max_joint_step_deg` | `2.0` | largest change per action and joint |
+| `joint_limits_deg` | `None` | `[(lo, hi), ...]` in degrees; read from the controller if `rws_url` is set |
+| `joint_limit_margin_deg` | `2.0` | targets stay this far inside the limits |
+| `watchdog_timeout_s` | `0.2` | hold position if no new target arrives |
+| `connect_timeout_s` | `30` | how long `connect()` waits for EGM |
+| `restart_after_s` | `3.0` | EGM stuck this long: restart RAPID via RWS |
+| `feedback_timeout_s` | `0.1` | older feedback is treated as lost |
+| `gripper_close_signal` | `None` | output, 1 closes. `None`: no gripper |
+| `gripper_open_signal` | `None` | output kept opposite to close, if wired |
+| `gripper_closed_signal` | `None` | input, 1 when closed; otherwise the command is reported |
+| `cameras` | `{}` | any LeRobot cameras |
+
+`--teleop.type=gofa_keyboard`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `rws_url` | `https://127.0.0.1:80` | the teleoperator reads joints and limits over RWS |
+| `speed_deg_s` | `15` | joint speed while a key is held |
+| `slow_factor` | `0.2` | speed factor with Shift |
+| `home_deg` | `None` | home pose for `h`; `None`: pose at start |
+| `home_speed_deg_s` | `30` | speed of the joint farthest from home |
+| `gripper_signal` | `None` | gripper output, adds `gripper.pos` and the Space key |
+
+Camera `type: screen`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `region` | `None` | `[left, top, width, height]` in screen pixels; `None`: whole monitor |
+| `monitor` | `1` | monitor number when `region` is `None` |
+| `width`, `height`, `fps` | `640`, `480`, `30` | stored image size and rate |
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `Waiting for EGM: no packets yet` | RAPID is not running, the UDP device points at the wrong IP/port, or the firewall blocks UDP 6510 |
+| Packets arrive, `MCI_STOPPED`, `MOTORS_OFF` | Motors are off. Stop RAPID, turn Motors On, then start again |
+| `Motors On` is refused | RAPID is running. Stop it first |
+| RWS `403 ... held by someone else` | RobotStudio or the FlexPendant holds write access. Release it |
+| RWS `403` when setting a signal | The signal's Access Level is `Default`. Set it to `All` |
+| Error 41824, UDP device cannot be opened | The UDP device name in the controller does not match the RAPID module (`LeRobotPC`) |
+| Robot does not follow, no error | EGM went to `MCI_STOPPED`. `connect()` restarts RAPID if `rws_url` is set |
+| LeRobot does not find `gofa` | Install with `pip install -e .`; the distribution name must start with `lerobot_robot_` |
+| Training uses the CPU | `torch.cuda.is_available()` is `False`: install a CUDA build of PyTorch |
+| `WinError 1314` at the first checkpoint | Turn on Windows Developer Mode |
+| `TorchCodec could not load the FFmpeg libraries` | Harmless: LeRobot falls back to PyAV for video |
+
+## Development
+
+```
+src/lerobot_robot_abb/                 GoFa robot class, EGM client, RWS client, gripper
+src/lerobot_teleoperator_gofa_keyboard/ keyboard teleoperator
+src/lerobot_camera_screen/             screen camera and region picker
+rapid/LeRobotEGM.mod                   RAPID module for the controller
+examples/                              diagnostics and small demos
+tests/                                 unit tests, no robot needed
+```
+
+```bash
+ruff check .
+pytest
+```
+
+The tests use a fake EGM controller over UDP and recorded RWS answers, so they run
+anywhere. GitHub Actions runs them on Python 3.12 and 3.13 for every push.
+
+## Roadmap
+
+- [x] Joint control over EGM, safety layer, self-healing via RWS
+- [x] Keyboard teleoperation, recording and training with LeRobot
+- [ ] Policy rollout verified end to end
+- [x] Gripper over controller I/O, RealSense and screen cameras
+- [ ] Measurements and policy runs on a physical GoFa
+- [ ] Cartesian teleoperation (move the tool, inverse kinematics)
+- [ ] Gamepad and SpaceMouse teleoperation
+- [ ] Other ABB arms on OmniCore (YuMi, IRB)
+- [ ] Release on PyPI
+
+## Contributing
+
+Contributions are welcome. Please open an issue to discuss larger changes first. For
+pull requests: keep `ruff check .` and `pytest` green, add a test for new behaviour, and
+say which robot and RobotWare version you tested on. Reports from other ABB robots are
+especially useful.
 
 ## License
 
-Apache 2.0
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+`src/lerobot_robot_abb/egm/egm.proto` is ABB's EGM protocol definition, copied unchanged
+from [abb_libegm](https://github.com/ros-industrial/abb_libegm) under the BSD 3-Clause
+license, see [LICENSES/BSD-3-Clause-abb_libegm.txt](LICENSES/BSD-3-Clause-abb_libegm.txt).
+
+## Citation
+
+If you use lerobot-abb in research, please cite it, see [CITATION.cff](CITATION.cff):
+
+```bibtex
+@software{svensson_lerobot_abb,
+  author = {Svensson, Albin},
+  title  = {lerobot-abb: ABB robots in Hugging Face LeRobot},
+  url    = {https://github.com/albsve2/lerobot-abb},
+  year   = {2026}
+}
+```
+
+## Acknowledgements
+
+Developed at Åutomate, Ångström Laboratory, Uppsala University.
+Built on [Hugging Face LeRobot](https://github.com/huggingface/lerobot) and ABB's EGM
+protocol from [abb_libegm](https://github.com/ros-industrial/abb_libegm).
+
+ABB, GoFa, OmniCore, RobotWare and RobotStudio are trademarks of ABB. This project is not
+affiliated with or endorsed by ABB or Hugging Face.
