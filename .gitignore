@@ -7,5 +7,6 @@ dist/
 .pytest_cache/
 .ruff_cache/
 outputs/
+models/
 # Generated from egm.proto, rebuild with scripts/build_proto.sh
 src/lerobot_robot_abb/egm/egm_pb2.py
