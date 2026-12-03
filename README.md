@@ -43,7 +43,6 @@ lerobot-record \
 - [Run a policy](#run-a-policy)
 - [Simulation with RobotStudio](#simulation-with-robotstudio)
 - [Configuration](#configuration)
-- [Troubleshooting](#troubleshooting)
 - [Development](#development)
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
@@ -367,22 +366,6 @@ Camera `type: screen`
 | `monitor` | `1` | monitor number when `region` is `None` |
 | `width`, `height`, `fps` | `640`, `480`, `30` | stored image size and rate |
 
-## Troubleshooting
-
-| Symptom | Cause and fix |
-| --- | --- |
-| `Waiting for EGM: no packets yet` | RAPID is not running, the UDP device points at the wrong IP/port, or the firewall blocks UDP 6510 |
-| `MotorsOffError: Controller state is 'motoroff'` | Motors are off, for example after restarting RobotStudio. Turn them on, or use `--robot.motors_on=true` |
-| `Motors On` is refused | RAPID is running. Stop it first |
-| RWS `403 ... held by someone else` | RobotStudio or the FlexPendant holds write access. Release it |
-| RWS `403` when setting a signal | The signal's Access Level is `Default`. Set it to `All` |
-| Error 41824, UDP device cannot be opened | The UDP device name in the controller does not match the RAPID module (`LeRobotPC`) |
-| Robot does not follow, no error | EGM went to `MCI_STOPPED`. `connect()` restarts RAPID if `rws_url` is set |
-| LeRobot does not find `gofa` | Install with `pip install -e .`; the distribution name must start with `lerobot_robot_` |
-| Training uses the CPU | `torch.cuda.is_available()` is `False`: install a CUDA build of PyTorch |
-| `WinError 1314` at the first checkpoint | Turn on Windows Developer Mode |
-| `TorchCodec could not load the FFmpeg libraries` | Harmless: LeRobot falls back to PyAV for video |
-
 ## Development
 
 ```
@@ -410,8 +393,6 @@ anywhere. GitHub Actions runs them on Python 3.12 and 3.13 for every push.
 - [x] Gripper over controller I/O, RealSense and screen cameras
 - [ ] Measurements and policy runs on a physical GoFa
 - [x] Cartesian teleoperation (move the tool, inverse kinematics)
-- [ ] Gamepad and SpaceMouse teleoperation
-- [ ] Other ABB arms on OmniCore (YuMi, IRB)
 - [ ] Release on PyPI
 
 ## Contributing
