@@ -42,7 +42,7 @@ def test_frames_are_rgb_and_scaled(fake):
     cam = ScreenCamera(ScreenCameraConfig(region=[100, 200, 800, 600]))
     cam.connect()
     try:
-        frame = cam.async_read()
+        frame = cam.async_read(timeout_ms=2000)
         assert frame.shape == (480, 640, 3)
         assert frame.dtype == np.uint8
         assert tuple(frame[0, 0]) == (255, 0, 0)  # red stays red
@@ -56,9 +56,9 @@ def test_async_read_returns_new_frames(fake):
     cam = ScreenCamera(ScreenCameraConfig(region=[0, 0, 64, 48], fps=100))
     cam.connect()
     try:
-        cam.async_read()
+        cam.async_read(timeout_ms=2000)
         before = len(fake.areas)
-        cam.async_read()
+        cam.async_read(timeout_ms=2000)
         assert len(fake.areas) > before  # waited for a fresh grab
         assert cam.read_latest().shape == (480, 640, 3)
     finally:
