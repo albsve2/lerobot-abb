@@ -82,6 +82,17 @@ class RwsClient:
         state = data["state"][0]
         return [float(state[f"rax_{i}"]) for i in range(1, 7)]
 
+    def robtarget(self, mechunit: str = "ROB_1",
+                  tool: str = "tool0") -> tuple[list[float], list[float]]:
+        """Current tool position (mm) and orientation (quaternion, q1 scalar) in the
+        robot's base frame, as the controller computes it."""
+        data = self._request("GET", f"/rw/motionsystem/mechunits/{mechunit}/robtarget",
+                             headers=_ACCEPT,
+                             params={"tool": tool, "wobj": "wobj0", "coordinate": "Base"}).json()
+        state = data["state"][0]
+        return ([float(state[k]) for k in ("x", "y", "z")],
+                [float(state[k]) for k in ("q1", "q2", "q3", "q4")])
+
     def joint_limits_deg(self) -> list[tuple[float, float]]:
         """Joint limits (lower, upper) in degrees for robot 1, read from MOC / ARM."""
         return parse_arm_limits(self._request("GET", "/rw/cfg/MOC/ARM/instances",

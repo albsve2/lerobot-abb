@@ -1,10 +1,29 @@
-"""Jog GoFa joint by joint from the keyboard and produce absolute joint targets.
+"""Jog GoFa from the keyboard and produce absolute joint targets.
 
-    1 ... 6     select joint
+Cartesian mode (the default) moves the tool in straight lines in the robot's base
+frame and keeps its orientation:
+
+    W / S       forward / back (x, away from / toward the robot)
+    A / D       left / right (y, seen from behind the robot)
+    Up / Down   up / down (z)
+
+Joint mode moves one joint at a time:
+
+    1 ... 6     select joint (and switch to joint mode)
     Up / Down   move the selected joint
+
+In both modes:
+
+    C           switch to Cartesian mode
     Shift       slow, for fine positioning
     Space       open / close the gripper (when gripper_signal is set)
-    H           drive back to the home pose (Up or Down stops it)
+    H           drive back to the home pose (any motion key stops it)
+
+Both modes send joint angles, so the robot, its safety layers and the dataset are the
+same either way. Cartesian targets are turned into joints with lerobot_robot_abb's
+inverse kinematics, starting from the current joints, so the arm never jumps to
+another configuration. A step it cannot make (out of reach, a joint limit, too close
+to a singularity) is refused and the arm stays where it is.
 
 The layout avoids the keys lerobot-record listens to itself: Left / Right / Esc and
 n (next), r (re-record), q (quit). In lerobot-record, use H during the reset time and
@@ -21,7 +40,9 @@ import threading
 import time
 from typing import Any
 
+import numpy as np
 from lerobot.teleoperators import Teleoperator
+from lerobot_robot_abb.kinematics import fk, ik
 from lerobot_robot_abb.rws import RwsClient
 
 from .config_gofa_keyboard import GoFaKeyboardConfig
@@ -29,6 +50,10 @@ from .config_gofa_keyboard import GoFaKeyboardConfig
 JOINT_NAMES = [f"j{i}" for i in range(1, 7)]
 
 log = logging.getLogger(__name__)
+
+# Keys that move the tool in Cartesian mode: key -> (axis, sign).
+CARTESIAN_KEYS = {"w": (0, +1), "s": (0, -1), "a": (1, +1), "d": (1, -1)}
+MAX_JOINT_STEP_DEG = 3.0  # per call; more means the arm is near a singularity
 
 
 class GoFaKeyboard(Teleoperator):
@@ -52,6 +77,12 @@ class GoFaKeyboard(Teleoperator):
         self._space = False  # held keys repeat on_press, so toggle on the first press only
         self.home: list[float] | None = None
         self.homing = False
+        if config.mode not in ("cartesian", "joint"):
+            raise ValueError(f"mode must be 'cartesian' or 'joint', not {config.mode!r}")
+        self.mode = config.mode
+        self._held: set[str] = set()  # Cartesian keys held down
+        self._orientation: np.ndarray | None = None  # kept while jogging in Cartesian mode
+        self._last_refusal = 0.0
 
     @property
     def action_features(self) -> dict:
@@ -81,6 +112,9 @@ class GoFaKeyboard(Teleoperator):
         self.target = None
         self.gripper_closed = None
         self.homing = False
+        self.mode = self.config.mode
+        self._held.clear()
+        self._orientation = None
         self._start_listener()
 
     def calibrate(self) -> None:
@@ -104,6 +138,14 @@ class GoFaKeyboard(Teleoperator):
                 elif key == keyboard.Key.down:
                     self._down = True
                     self.homing = False
+                elif _char(key) in CARTESIAN_KEYS:
+                    self._held.add(_char(key))
+                    self.homing = False
+                elif _char(key) == "c":
+                    if self.mode != "cartesian":
+                        log.info("Cartesian mode")
+                    self.mode = "cartesian"
+                    self._orientation = None
                 elif key == keyboard.Key.space:
                     if not self._space and self.gripper_closed is not None:
                         self.toggle_gripper()
@@ -112,9 +154,10 @@ class GoFaKeyboard(Teleoperator):
                     if not self.homing:
                         log.info("Driving home")
                     self.homing = True
-                elif getattr(key, "char", None) in tuple("123456"):
+                elif _char(key) in tuple("123456"):
                     self.selected = int(key.char) - 1
-                    log.info("Selected joint %d", self.selected + 1)
+                    self.mode = "joint"
+                    log.info("Joint mode, joint %d", self.selected + 1)
 
         def on_release(key):
             with self._lock:
@@ -126,6 +169,8 @@ class GoFaKeyboard(Teleoperator):
                     self._down = False
                 elif key == keyboard.Key.space:
                     self._space = False
+                elif _char(key) in CARTESIAN_KEYS:
+                    self._held.discard(_char(key))
 
         self._listener = keyboard.Listener(on_press=on_press, on_release=on_release)
         self._listener.start()
@@ -144,13 +189,21 @@ class GoFaKeyboard(Teleoperator):
         self._last_time = now
         with self._lock:
             direction = int(self._up) - int(self._down)
-            joint, shift, homing = self.selected, self._shift, self.homing
+            joint, shift, homing, mode = self.selected, self._shift, self.homing, self.mode
+            xyz = [0, 0, direction]
+            for k in self._held:
+                axis, sign = CARTESIAN_KEYS[k]
+                xyz[axis] += sign
         if homing:
+            self._orientation = None  # the home pose has its own orientation
             if self.step_home(dt):
                 with self._lock:
                     self.homing = False
                 log.info("Home")
+        elif mode == "cartesian":
+            self.step_cartesian(xyz, shift, dt)
         else:
+            self._orientation = None
             self.step(joint, direction, shift, dt)
         action = {f"{j}.pos": v for j, v in zip(JOINT_NAMES, self.target)}
         if self.config.gripper_signal is not None:
@@ -169,6 +222,48 @@ class GoFaKeyboard(Teleoperator):
         lo, hi = self.limits[joint]
         value = self.target[joint] + direction * speed * dt
         self.target[joint] = min(max(value, lo + m), hi - m)
+
+    @property
+    def _tool_m(self) -> np.ndarray:
+        return np.asarray(self.config.tool_mm, dtype=float) / 1000.0
+
+    def tool_position_mm(self) -> list[float] | None:
+        """Where the steered point is now, in the base frame. None before the first action."""
+        if self.target is None:
+            return None
+        return list(fk(self.target, self._tool_m)[0] * 1000.0)
+
+    def step_cartesian(self, xyz: list[int], shift: bool, dt: float) -> bool:
+        """Move the tool along xyz (each -1, 0 or +1) for dt seconds, keeping its
+        orientation. Separate for testing. False if the step was refused."""
+        tool = self._tool_m
+        p, R = fk(self.target, tool)
+        if self._orientation is None:
+            self._orientation = R
+        d = np.asarray(xyz, dtype=float)
+        if not d.any() or dt <= 0.0:
+            return True
+        speed = self.config.linear_speed_mm_s / 1000.0
+        speed *= self.config.slow_factor if shift else 1.0
+        goal = p + d / np.linalg.norm(d) * speed * dt
+        q, pos_err, rot_err = ik(self.target, goal, self._orientation, tool)
+        m = self.config.joint_limit_margin_deg
+        why = None
+        if pos_err > 1e-3 or rot_err > 0.01:
+            why = "out of reach"
+        elif max(abs(a - b) for a, b in zip(q, self.target)) > MAX_JOINT_STEP_DEG:
+            why = "too close to a singularity"
+        elif any(not lo + m <= v <= hi - m for v, (lo, hi) in zip(q, self.limits)):
+            why = "a joint limit"
+        if why is not None:
+            now = time.monotonic()
+            if now - self._last_refusal > 2.0:
+                log.warning("Cannot move further that way: %s. Try another direction, "
+                            "or H to go home.", why)
+                self._last_refusal = now
+            return False
+        self.target = [float(v) for v in q]
+        return True
 
     def step_home(self, dt: float) -> bool:
         """Move all joints toward home so that they arrive together. True when there."""
@@ -192,3 +287,9 @@ class GoFaKeyboard(Teleoperator):
         self._rws = None
         self.target = None
         self.gripper_closed = None
+
+
+def _char(key) -> str | None:
+    """The key's character in lower case (Shift gives upper case), or None."""
+    c = getattr(key, "char", None)
+    return c.lower() if c else None

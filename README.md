@@ -24,9 +24,10 @@ lerobot-record \
   --dataset.num_episodes=50
 ```
 
-> **Status: early development (0.0.x).** Teleoperation, recording and training are
-> tested against a virtual GoFa 12 (RobotWare 7.18) in RobotStudio; policy rollout and
-> tests on a physical GoFa are in progress. Expect breaking changes until 0.1.
+> **Status: early development (0.0.x).** Teleoperation, recording, training and policy
+> rollout work end to end against a virtual GoFa 12 (RobotWare 7.18) in RobotStudio: an
+> ACT policy trained on 10 episodes reaches a cube in places it has not seen. Tests on a
+> physical GoFa are in progress. Expect breaking changes until 0.1.
 
 ## Contents
 
@@ -102,7 +103,8 @@ are never switched on during a run: if they went off, a person should look first
   while the robot holds still
 - Binary gripper on controller I/O (for example Zimmer via an IO-Link to digital I/O
   module), `gripper.pos` in actions and observations
-- Keyboard teleoperator (`gofa_keyboard`) with a home key for resets between episodes
+- Keyboard teleoperator (`gofa_keyboard`): Cartesian jogging (straight-line tool motion,
+  inverse kinematics for GoFa 12) or joint by joint, with a home key for resets
 - Screen camera (`screen`) that records part of the screen, for training against
   RobotStudio before you have robot time
 - Works with any LeRobot camera (RealSense, OpenCV, ...) and policy (ACT, diffusion, ...)
@@ -227,11 +229,20 @@ Keyboard teleoperation (`gofa_keyboard`):
 
 | Key | Action |
 | --- | --- |
-| `1` to `6` | select joint |
-| `↑` / `↓` | move the selected joint (15 °/s) |
+| `W` / `S` | tool forward / back along the base x axis (200 mm/s) |
+| `A` / `D` | tool left / right along the base y axis |
+| `↑` / `↓` | tool up / down; in joint mode, move the selected joint (15 °/s) |
+| `1` to `6` | switch to joint mode and select a joint |
+| `C` | back to Cartesian mode |
 | `Shift` | slow (20 %) |
 | `Space` | open / close the gripper (with `gripper_signal`) |
-| `h` | drive all joints back home; `↑` or `↓` cancels |
+| `h` | drive all joints back home; any motion key cancels |
+
+Cartesian mode keeps the tool's orientation and sends joint angles, computed with the
+GoFa 12 kinematics in `lerobot_robot_abb.kinematics`, so datasets look the same in both
+modes. A step that is out of reach, past a joint limit or too close to a singularity is
+refused and the arm stays where it is. Check the kinematics against your controller once
+with `python examples/check_kinematics.py`. Other GoFa sizes need their own geometry.
 
 The layout avoids the keys `lerobot-record` listens to (`←`, `→`, `Esc`, `n`, `r`, `q`).
 Keys are read globally, so do not type in other windows while recording.
@@ -339,6 +350,9 @@ simulation is for testing the pipeline and the safety layer.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `rws_url` | `https://127.0.0.1:80` | the teleoperator reads joints and limits over RWS |
+| `mode` | `cartesian` | start mode: `cartesian` or `joint` |
+| `linear_speed_mm_s` | `200` | tool speed while a key is held, Cartesian mode |
+| `tool_mm` | `[0, 0, 0]` | steered point in tool0's frame, mm; a 120 mm pointer is `[0, 0, 120]` |
 | `speed_deg_s` | `15` | joint speed while a key is held |
 | `slow_factor` | `0.2` | speed factor with Shift |
 | `home_deg` | `None` | home pose for `h`; `None`: pose at start |
@@ -392,10 +406,10 @@ anywhere. GitHub Actions runs them on Python 3.12 and 3.13 for every push.
 
 - [x] Joint control over EGM, safety layer, self-healing via RWS
 - [x] Keyboard teleoperation, recording and training with LeRobot
-- [ ] Policy rollout verified end to end
+- [x] Policy rollout verified end to end (ACT reaches a cube in RobotStudio)
 - [x] Gripper over controller I/O, RealSense and screen cameras
 - [ ] Measurements and policy runs on a physical GoFa
-- [ ] Cartesian teleoperation (move the tool, inverse kinematics)
+- [x] Cartesian teleoperation (move the tool, inverse kinematics)
 - [ ] Gamepad and SpaceMouse teleoperation
 - [ ] Other ABB arms on OmniCore (YuMi, IRB)
 - [ ] Release on PyPI
@@ -432,7 +446,9 @@ If you use lerobot-abb in research, please cite it, see [CITATION.cff](CITATION.
 
 Developed at Åutomate, Ångström Laboratory, Uppsala University.
 Built on [Hugging Face LeRobot](https://github.com/huggingface/lerobot) and ABB's EGM
-protocol from [abb_libegm](https://github.com/ros-industrial/abb_libegm).
+protocol from [abb_libegm](https://github.com/ros-industrial/abb_libegm). The GoFa 12
+geometry comes from ROS-Industrial's
+[abb_crb15000_support](https://github.com/ros-industrial/abb/tree/noetic-devel/abb_crb15000_support).
 
 ABB, GoFa, OmniCore, RobotWare and RobotStudio are trademarks of ABB. This project is not
 affiliated with or endorsed by ABB or Hugging Face.

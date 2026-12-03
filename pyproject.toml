@@ -23,7 +23,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
-    "lerobot[dataset]>=0.7",  # plugin discovery and the current Camera API
+    "lerobot[dataset,deepdiff-dep]>=0.7",  # plugin discovery, Camera API, lerobot-record --resume
     "protobuf>=4.21",
     "requests>=2.31",
     "pynput>=1.7",

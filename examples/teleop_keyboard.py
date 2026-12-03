@@ -5,6 +5,9 @@ The same loop lerobot-record runs, without recording, to try the controls first:
     python examples/teleop_keyboard.py --gripper doGripperClose --gripper-feedback diGripperClosed
     python examples/teleop_keyboard.py --realsense 233622077350 --display
     python examples/teleop_keyboard.py --screen 100,200,800,600 --display
+    python examples/teleop_keyboard.py --tool 0,0,120      # steer a 120 mm pointer's tip
+    python examples/teleop_keyboard.py --mode joint        # start in joint mode
+    python examples/teleop_keyboard.py --home 10,15,40,0,45,35   # pose for H
 
 --screen records part of the screen, such as RobotStudio's 3D view. Find the numbers
 with: python -m lerobot_camera_screen.pick
@@ -12,9 +15,9 @@ with: python -m lerobot_camera_screen.pick
 --display opens LeRobot's viewer (Rerun), the same as lerobot-record --display_data=true.
 It needs: pip install "lerobot[viz]"
 
-    1 ... 6     select joint
-    Up / Down   move the selected joint
-    Shift       slow          Space    open / close gripper
+    W / S       tool forward / back     A / D   left / right     Up / Down   up / down
+    1 ... 6     joint mode, select joint (Up / Down moves it)     C   Cartesian mode again
+    Shift       slow          Space    open / close gripper     H   home
     Ctrl+C      stop
 
 Keys are read globally, so do not type in other windows while this runs.
@@ -43,6 +46,10 @@ parser.add_argument("--gripper-feedback", help="closed input, e.g. diGripperClos
 parser.add_argument("--realsense", help="serial number, shown by: lerobot-find-cameras realsense")
 parser.add_argument("--screen", help="screen region left,top,width,height")
 parser.add_argument("--display", action="store_true", help="show cameras and joints in Rerun")
+parser.add_argument("--mode", choices=["cartesian", "joint"], default="cartesian")
+parser.add_argument("--tool", default="0,0,0", help="steered point in tool0, mm: x,y,z")
+parser.add_argument("--speed", type=float, default=200.0, help="tool speed, mm/s")
+parser.add_argument("--home", help="joint angles for H, deg: j1,...,j6 (default: start pose)")
 args = parser.parse_args()
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 
@@ -55,12 +62,15 @@ if args.screen:
 robot = GoFa(GoFaConfig(rws_url=args.rws, connect_timeout_s=60, cameras=cameras,
                         gripper_close_signal=args.gripper,
                         gripper_closed_signal=args.gripper_feedback))
-teleop = GoFaKeyboard(GoFaKeyboardConfig(rws_url=args.rws, gripper_signal=args.gripper))
+teleop = GoFaKeyboard(GoFaKeyboardConfig(
+    rws_url=args.rws, gripper_signal=args.gripper, mode=args.mode,
+    tool_mm=[float(v) for v in args.tool.split(",")], linear_speed_mm_s=args.speed,
+    home_deg=[float(v) for v in args.home.split(",")] if args.home else None))
 if args.display:
     init_visualization("rerun", session_name="teleop_keyboard")
 robot.connect()
 teleop.connect()
-print("Ready. 1-6 selects a joint, Up/Down moves it, Shift is slow, Space toggles the gripper.")
+print("Ready. W/S, A/D and Up/Down move the tool. 1-6 jogs a joint, C goes back.")
 
 dt = 1.0 / args.fps
 next_print = time.perf_counter()
@@ -79,6 +89,10 @@ try:
             line = " ".join(f"{obs[f'j{i}.pos']:7.1f}" for i in range(1, 7))
             if "gripper.pos" in obs:
                 line += f" grip {obs['gripper.pos']:.0f}"
+            line += "  cart" if teleop.mode == "cartesian" else f"  j{teleop.selected + 1}  "
+            tool = teleop.tool_position_mm()
+            if tool is not None:
+                line += " | " + " ".join(f"{v:6.0f}" for v in tool) + " mm"
             hz = loops / (time.perf_counter() - loop_start)
             print(f"{line} {hz:5.1f} Hz", end="\r")
             next_print += 0.2

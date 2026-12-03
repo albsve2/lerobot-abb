@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from lerobot.teleoperators import TeleoperatorConfig
 
@@ -11,6 +11,14 @@ class GoFaKeyboardConfig(TeleoperatorConfig):
     rws_url: str = "https://127.0.0.1:80"
     rws_user: str = "Default User"
     rws_password: str = "robotics"
+
+    # "cartesian": W/S, A/D and Up/Down move the tool in a straight line, orientation kept.
+    # "joint": 1 to 6 picks a joint, Up/Down moves it. C and 1 to 6 switch while running.
+    mode: str = "cartesian"
+    linear_speed_mm_s: float = 200.0  # tool speed while a key is held, Cartesian mode
+    # The point that is steered, in tool0's frame (z out of the flange), millimetres.
+    # [0, 0, 0] is the flange. A 120 mm pointer straight out is [0, 0, 120].
+    tool_mm: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
 
     speed_deg_s: float = 15.0  # joint speed while a key is held
     slow_factor: float = 0.2  # speed multiplier while Shift is held

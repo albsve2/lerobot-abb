@@ -10,5 +10,9 @@ Guided Motion protocol definition, from abb_libegm
 Copyright (c) 2015, ABB Schweiz AG. All rights reserved.
 Licensed under the BSD 3-Clause License, see LICENSES/BSD-3-Clause-abb_libegm.txt.
 
+The GoFa 12 joint geometry in src/lerobot_robot_abb/kinematics.py is taken from
+abb_crb15000_support/urdf/crb15000_12_127_macro.xacro in ROS-Industrial's abb
+repository (https://github.com/ros-industrial/abb), licensed under Apache-2.0.
+
 ABB, GoFa, OmniCore, RobotWare and RobotStudio are trademarks of ABB.
 This project is not affiliated with or endorsed by ABB or Hugging Face.
