@@ -202,6 +202,22 @@ connection from the output to the input:
 python examples/rws_probe.py --signal doGripperClose --set 1 --also diGripperClosed
 ```
 
+*Example: Zimmer MATCH gripper on a real GoFa.* Zimmer's FlexPendant app shows the
+signal mapping under *view config*. On our controller the gripper only obeys Grip and
+Release once the motor is on and a valid workpiece (recipe) is selected, here
+workpiece 2, and only "is opened" changes between open and closed:
+
+```bash
+  --robot.gripper_close_signal=ZG_DO1 --robot.gripper_open_signal=ZG_DO0 \
+  --robot.gripper_closed_signal="'!ZG_DI0'" \
+  --robot.gripper_init_signals="ZG_DO3=1,ZG_DO5=0,ZG_DO6=1,ZG_DO7=0" \
+  --teleop.gripper_signal=ZG_DO1
+```
+
+`!` means "closed when this input is 0". Keep the inner single quotes: LeRobot reads
+values as YAML, where a bare `!` starts a tag. Signals on an I/O device are found by
+their bare name.
+
 ## Quick start
 
 With the controller running `LeRobotEGM.mod` (RobotStudio: `--rws https://127.0.0.1:80`):
@@ -341,7 +357,8 @@ simulation is for testing the pipeline and the safety layer.
 | `log_targets` | `false` | log every action: what was asked for and what was sent |
 | `gripper_close_signal` | `None` | output, 1 closes. `None`: no gripper |
 | `gripper_open_signal` | `None` | output kept opposite to close, if wired |
-| `gripper_closed_signal` | `None` | input, 1 when closed; otherwise the command is reported |
+| `gripper_closed_signal` | `None` | input, 1 when closed; `"a,b"` any of them, `'!a'` closed when 0; otherwise the command is reported |
+| `gripper_init_signals` | `None` | outputs set once at connect, e.g. `ZG_DO3=1,ZG_DO6=1` |
 | `cameras` | `{}` | any LeRobot cameras |
 
 `--teleop.type=gofa_keyboard`

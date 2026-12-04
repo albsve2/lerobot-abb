@@ -6,7 +6,14 @@ a Zimmer SCM module, which turns IO-Link into plain digital inputs and outputs.
     close_signal    output: 1 closes, 0 opens                     (required)
     open_signal     output that must be the opposite of close     (optional, for
                     grippers with separate open and close inputs)
-    closed_signal   input: 1 when the gripper reports closed       (optional)
+    closed_signal   input: 1 when the gripper reports closed       (optional; several
+                    inputs separated by commas count as closed if any is true, and
+                    "!name" means "closed when this input is 0", for example
+                    "!ZG_DI0" for Zimmer's "is opened")
+    init_signals    outputs set once in connect(), before anything else, for example
+                    "ZG_DO3=1,ZG_DO5=0,ZG_DO6=1,ZG_DO7=0": Zimmer's motor on and
+                    workpiece (recipe) 2. Without a valid workpiece a Zimmer gripper
+                    ignores Grip and Release.
 
 LeRobot sees one value, gripper.pos: 0.0 open, 1.0 closed. Actions at or above 0.5 close.
 
@@ -33,6 +40,7 @@ class RwsGripper:
         close_signal: str,
         open_signal: str | None = None,
         closed_signal: str | None = None,
+        init_signals: str | None = None,
         poll_hz: float = 20.0,
         stale_after_s: float = 1.0,
     ):
@@ -40,6 +48,7 @@ class RwsGripper:
         self.close_signal = close_signal
         self.open_signal = open_signal
         self.closed_signal = closed_signal
+        self.init_signals = parse_signal_values(init_signals)
         self.poll_period_s = 1.0 / poll_hz
         self.stale_after_s = stale_after_s
         self.commanded: bool | None = None  # True = closed
@@ -51,6 +60,8 @@ class RwsGripper:
         self._thread: threading.Thread | None = None
 
     def connect(self) -> None:
+        for name, value in self.init_signals:
+            self.rws.set_signal(name, value)
         # Start from what the controller already does, so connecting never moves the jaws.
         with self._lock:
             self.commanded = self.rws.get_signal(self.close_signal) == 1
@@ -90,9 +101,14 @@ class RwsGripper:
 
     def _read_feedback(self) -> None:
         with self._lock:
-            value = self.rws.get_signal(self.closed_signal) == 1
+            value = any(self._is_closed(name.strip()) for name in self.closed_signal.split(","))
         self._feedback = value
         self._feedback_time = time.perf_counter()
+
+    def _is_closed(self, name: str) -> bool:
+        if name.startswith("!"):
+            return self.rws.get_signal(name[1:]) == 0
+        return self.rws.get_signal(name) == 1
 
     def _poll(self) -> None:
         while not self._stop.wait(self.poll_period_s):
@@ -103,3 +119,16 @@ class RwsGripper:
                 if self._error is None:
                     log.warning("Gripper feedback read failed: %s", err)
                 self._error = err
+
+
+def parse_signal_values(text: str | None) -> list[tuple[str, int]]:
+    """'a=1, b=0' -> [('a', 1), ('b', 0)]."""
+    if not text:
+        return []
+    pairs = []
+    for item in text.split(","):
+        name, _, value = item.partition("=")
+        if not name.strip() or value.strip() not in ("0", "1"):
+            raise ValueError(f"Expected name=0 or name=1 in init_signals, got {item!r}")
+        pairs.append((name.strip(), int(value)))
+    return pairs

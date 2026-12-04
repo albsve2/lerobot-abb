@@ -66,6 +66,7 @@ class GoFa(Robot):
                 config.gripper_close_signal,
                 config.gripper_open_signal,
                 config.gripper_closed_signal,
+                config.gripper_init_signals,
             )
         self.cameras = make_cameras_from_configs(config.cameras)
         self._connected = False

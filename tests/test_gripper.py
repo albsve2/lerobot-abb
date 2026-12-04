@@ -48,12 +48,45 @@ def test_set_signal_posts_lvalue(monkeypatch):
     rws = RwsClient("https://127.0.0.1:80")
     monkeypatch.setattr(rws.session, "request", fake_request)
     rws.set_signal("doGripperClose", 1)
-    assert calls == [("POST", "/rw/iosystem/signals/doGripperClose/set-value", {"lvalue": "1"})]
+    rws.set_signal("doGripperClose", 0)  # the path is looked up once
+    assert calls == [("GET", "/rw/iosystem/signals/doGripperClose", None),
+                     ("POST", "/rw/iosystem/signals/doGripperClose/set-value", {"lvalue": "1"}),
+                     ("POST", "/rw/iosystem/signals/doGripperClose/set-value", {"lvalue": "0"})]
+
+
+def test_signal_on_a_device_is_found_by_name(monkeypatch):
+    """Real OmniCore: ZG_DO1 sits on EtherNetIP/ABB_Scalable_IO2 and only answers at its
+    full path."""
+    listing = json.dumps({"_embedded": {"resources": [
+        {"_title": "EtherNetIP/ABB_Scalable_IO2/ZG_DO0"},
+        {"_title": "EtherNetIP/ABB_Scalable_IO2/ZG_DO1"}]}})
+    calls = []
+
+    def fake_request(method, url, **kw):
+        path = url.split(":80")[1]
+        calls.append((method, path))
+        if path == "/rw/iosystem/signals/ZG_DO1":
+            return FakeResponse(404, '{"status": {"msg": "not found"}}')
+        if path == "/rw/iosystem/signals":
+            return FakeResponse(200, listing)
+        return FakeResponse(204)
+
+    rws = RwsClient("https://127.0.0.1:80")
+    monkeypatch.setattr(rws.session, "request", fake_request)
+    rws.set_signal("ZG_DO1", 1)
+    full = "/rw/iosystem/signals/EtherNetIP/ABB_Scalable_IO2/ZG_DO1"
+    assert calls[-1] == ("POST", full + "/set-value")
 
 
 def test_access_level_gives_a_hint(monkeypatch):
     rws = RwsClient("https://127.0.0.1:80")
-    monkeypatch.setattr(rws.session, "request", lambda *a, **k: FakeResponse(403, ACCESS_DENIED))
+
+    def fake_request(method, url, **kw):
+        if method == "GET":
+            return FakeResponse(200, SIGNAL_ANSWER)
+        return FakeResponse(403, ACCESS_DENIED)
+
+    monkeypatch.setattr(rws.session, "request", fake_request)
     with pytest.raises(RwsError, match="Access Level to All"):
         rws.set_signal("doGripperClose", 1)
 
@@ -202,3 +235,37 @@ def test_teleop_and_robot_features_match_with_gripper():
     robot = GoFa(GoFaConfig(rws_url="https://127.0.0.1:80", gripper_close_signal="doGripperClose"))
     teleop = GoFaKeyboard(GoFaKeyboardConfig(gripper_signal="doGripperClose"))
     assert teleop.action_features == robot.action_features
+
+
+def test_several_closed_inputs_count_as_closed_if_any_is_one():
+    rws = FakeRws(ZG_DO1=0, ZG_DI3=0, ZG_DI7=1)
+    g = RwsGripper(rws, "ZG_DO1", closed_signal="ZG_DI3, ZG_DI7")
+    g._read_feedback()
+    assert g._feedback is True
+    rws.signals["ZG_DI7"] = 0
+    g._read_feedback()
+    assert g._feedback is False
+
+
+def test_zimmer_setup_from_the_real_controller():
+    """Read on the real GoFa: the MATCH app sets motor on and workpiece 2, and
+    ZG_DI0 ("is opened") is the only input that changes between open and closed."""
+    rws = FakeRws(ZG_DO0=0, ZG_DO1=0, ZG_DO3=0, ZG_DO5=1, ZG_DO6=0, ZG_DO7=0, ZG_DI0=1)
+    g = RwsGripper(rws, "ZG_DO1", "ZG_DO0", "!ZG_DI0",
+                   init_signals="ZG_DO3=1, ZG_DO5=0, ZG_DO6=1, ZG_DO7=0")
+    g.connect()
+    try:
+        assert [rws.signals[s] for s in ("ZG_DO3", "ZG_DO5", "ZG_DO6", "ZG_DO7")] == [1, 0, 1, 0]
+        assert g.state() == 0.0  # opened
+        g.command(True)
+        assert (rws.signals["ZG_DO1"], rws.signals["ZG_DO0"]) == (1, 0)
+        rws.signals["ZG_DI0"] = 0
+        g._read_feedback()
+        assert g.state() == 1.0
+    finally:
+        g.disconnect()
+
+
+def test_init_signals_are_checked():
+    with pytest.raises(ValueError):
+        RwsGripper(FakeRws(), "ZG_DO1", init_signals="ZG_DO3=on")

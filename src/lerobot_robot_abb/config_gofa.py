@@ -47,6 +47,8 @@ class GoFaConfig(RobotConfig):
     # None means no gripper: gripper.pos is then left out of actions and observations.
     gripper_close_signal: str | None = None  # output, 1 closes
     gripper_open_signal: str | None = None  # output kept opposite to close, if wired
-    gripper_closed_signal: str | None = None  # input, 1 when closed; else the command is used
+    gripper_closed_signal: str | None = None  # input(s) 1 when closed, "a,b" = any, "!a" = 0
+    # Outputs set once at connect, e.g. "ZG_DO3=1,ZG_DO5=0,ZG_DO6=1,ZG_DO7=0" (Zimmer)
+    gripper_init_signals: str | None = None
 
     cameras: dict[str, CameraConfig] = field(default_factory=dict)

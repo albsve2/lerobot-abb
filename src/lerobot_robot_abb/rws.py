@@ -98,14 +98,43 @@ class RwsClient:
         return parse_arm_limits(self._request("GET", "/rw/cfg/MOC/ARM/instances",
                                               headers=_ACCEPT).json())
 
+    def _signal_path(self, name: str) -> str:
+        """URL path of a signal. A virtual signal answers at /signals/<name>; a signal on
+        a device (for example EtherNetIP/ABB_Scalable_IO2/ZG_DO1) only at its full path,
+        which is looked up once in the signal list and remembered."""
+        cache = self.__dict__.setdefault("_signal_paths", {})
+        if name in cache:
+            return cache[name]
+        if "/" in name:
+            path = f"/rw/iosystem/signals/{name}"
+        else:
+            try:
+                self._request("GET", f"/rw/iosystem/signals/{name}", headers=_ACCEPT)
+                path = f"/rw/iosystem/signals/{name}"
+            except RwsError as err:
+                if "(404)" not in str(err):
+                    raise
+                path = self._find_signal(name)
+        cache[name] = path
+        return path
+
+    def _find_signal(self, name: str) -> str:
+        data = self._request("GET", "/rw/iosystem/signals", headers=_ACCEPT,
+                             params={"limit": 1000}).json()
+        for item in data.get("_embedded", {}).get("resources", []):
+            if item.get("_title", "").split("/")[-1] == name:
+                return "/rw/iosystem/signals/" + item["_title"]
+        raise RwsError(f"No signal named {name!r} on the controller: check the I/O "
+                       "configuration.")
+
     def get_signal(self, name: str) -> int:
-        """Value of a digital signal, 0 or 1."""
-        data = self._request("GET", f"/rw/iosystem/signals/{name}", headers=_ACCEPT).json()
+        """Value of a digital signal, 0 or 1. name may be the bare signal name."""
+        data = self._request("GET", self._signal_path(name), headers=_ACCEPT).json()
         return int(data["_embedded"]["resources"][0]["lvalue"])
 
     def set_signal(self, name: str, value: int) -> None:
         """Set a digital output (or a virtual input) to 0 or 1."""
-        self._request("POST", f"/rw/iosystem/signals/{name}/set-value", headers=_FORM,
+        self._request("POST", self._signal_path(name) + "/set-value", headers=_FORM,
                       data={"lvalue": str(int(value))})
 
     def stop_rapid(self) -> None:
