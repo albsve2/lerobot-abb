@@ -42,7 +42,7 @@ from typing import Any
 
 import numpy as np
 from lerobot.teleoperators import Teleoperator
-from lerobot_robot_abb.kinematics import fk, ik
+from lerobot_robot_abb.kinematics import fk, ik, outside_box_mm
 from lerobot_robot_abb.rws import RwsClient
 
 from .config_gofa_keyboard import GoFaKeyboardConfig
@@ -221,7 +221,28 @@ class GoFaKeyboard(Teleoperator):
         m = self.config.joint_limit_margin_deg
         lo, hi = self.limits[joint]
         value = self.target[joint] + direction * speed * dt
-        self.target[joint] = min(max(value, lo + m), hi - m)
+        new = list(self.target)
+        new[joint] = min(max(value, lo + m), hi - m)
+        if self._leaves_workspace(new):
+            self._refuse("the workspace limit")
+            return
+        self.target = new
+
+    def _leaves_workspace(self, new: list[float]) -> bool:
+        """True if new puts the tool outside the workspace box and further out than now.
+        Moving back towards the box is always allowed."""
+        lo, hi = self.config.workspace_min_mm, self.config.workspace_max_mm
+        if not lo and not hi:
+            return False
+        after = outside_box_mm(new, self._tool_m, lo, hi)
+        return after > 0.0 and after >= outside_box_mm(self.target, self._tool_m, lo, hi) - 1e-6
+
+    def _refuse(self, why: str) -> None:
+        now = time.monotonic()
+        if now - self._last_refusal > 2.0:
+            log.warning("Cannot move further that way: %s. Try another direction, "
+                        "or H to go home.", why)
+            self._last_refusal = now
 
     @property
     def _tool_m(self) -> np.ndarray:
@@ -255,12 +276,10 @@ class GoFaKeyboard(Teleoperator):
             why = "too close to a singularity"
         elif any(not lo + m <= v <= hi - m for v, (lo, hi) in zip(q, self.limits)):
             why = "a joint limit"
+        elif self._leaves_workspace(list(q)):
+            why = "the workspace limit"
         if why is not None:
-            now = time.monotonic()
-            if now - self._last_refusal > 2.0:
-                log.warning("Cannot move further that way: %s. Try another direction, "
-                            "or H to go home.", why)
-                self._last_refusal = now
+            self._refuse(why)
             return False
         self.target = [float(v) for v in q]
         return True

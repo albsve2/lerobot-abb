@@ -121,3 +121,16 @@ def quaternion_to_matrix(q) -> np.ndarray:
         [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
         [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
     ])
+
+
+def outside_box_mm(q_deg, tool_m, box_min_mm=None, box_max_mm=None) -> float:
+    """How far the tool point is outside an axis-aligned box in the base frame, in mm.
+    0 when inside. A missing corner, or None in one, means no limit on that side."""
+    p, _ = fk(q_deg, tool_m)
+    lo = box_min_mm or [None] * 3
+    hi = box_max_mm or [None] * 3
+    excess = 0.0
+    for v, a, b in zip(p * 1000.0, lo, hi):
+        e = max((a - v) if a is not None else 0.0, (v - b) if b is not None else 0.0, 0.0)
+        excess += e * e
+    return float(np.sqrt(excess))

@@ -1,0 +1,51 @@
+name: release
+
+# Runs when a version tag such as v0.1.0 is pushed: checks that the tag matches the
+# version in pyproject.toml, builds the package and creates a GitHub release with the
+# files attached. It does NOT publish to PyPI: that is the separate, manual pypi.yml,
+# because a PyPI release is public and cannot be taken back.
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check that the tag matches the package version
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match version $version in pyproject.toml"
+            exit 1
+          fi
+
+      - name: Generate the EGM protocol code (egm_pb2.py is not in git)
+        run: |
+          pip install grpcio-tools
+          python -m grpc_tools.protoc -I src/lerobot_robot_abb/egm \
+            --python_out=src/lerobot_robot_abb/egm src/lerobot_robot_abb/egm/egm.proto
+
+      - name: Build
+        run: |
+          pip install build twine
+          python -m build
+          python -c "import zipfile,glob; z=zipfile.ZipFile(glob.glob('dist/*.whl')[0]); assert any(n.endswith('egm/egm_pb2.py') for n in z.namelist()), 'egm_pb2.py missing from the wheel'"
+          twine check dist/*
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --title "${GITHUB_REF_NAME}" \
+            --notes "See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.md) for what changed."

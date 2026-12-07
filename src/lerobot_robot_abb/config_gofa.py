@@ -28,6 +28,12 @@ class GoFaConfig(RobotConfig):
     # rws_url is set; give them here to use without RWS. Targets stay this far inside.
     joint_limits_deg: list[tuple[float, float]] | None = None
     joint_limit_margin_deg: float = 2.0
+    # Workspace box for the tool point, in the robot's base frame, millimetres:
+    # [x, y, z] corners. A step that would take the tool further outside is refused and
+    # the arm stays, for example to keep a policy out of the table. Needs model gofa12.
+    workspace_min_mm: list[float] | None = None
+    workspace_max_mm: list[float] | None = None
+    tool_mm: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])  # point in tool0
     watchdog_timeout_s: float = 0.2  # hold position if no new target arrives in time
 
     # Connection health.

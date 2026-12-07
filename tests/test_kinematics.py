@@ -171,3 +171,24 @@ def test_cartesian_keys_avoid_lerobot_record_keys():
 def test_mode_is_checked():
     with pytest.raises(ValueError):
         GoFaKeyboard(GoFaKeyboardConfig(mode="linear"))
+
+
+def test_teleop_stops_at_the_workspace_floor_and_comes_back():
+    z_home = fk(HOME, (0.0, 0.0, 0.12))[0][2] * 1000
+    t = make_teleop(tool_mm=[0.0, 0.0, 120.0],
+                    workspace_min_mm=[-2000.0, -2000.0, z_home - 50.0])
+    for _ in range(90):  # 3 s down at 100 mm/s: would go 300 mm
+        t.step_cartesian([0, 0, -1], shift=False, dt=1 / 30)
+    z = t.tool_position_mm()[2]
+    assert z >= z_home - 50.0 - 1e-6  # never below the floor
+    assert z > z_home - 55.0  # stopped at the floor, did not run off
+    assert t.step_cartesian([0, 0, 1], shift=False, dt=1 / 30)  # up again at once
+    assert t.tool_position_mm()[2] > z
+
+
+def test_joint_jog_respects_the_workspace_too():
+    x = fk(HOME)[0][0] * 1000
+    t = make_teleop(workspace_max_mm=[x + 20.0, 2000.0, 2000.0])
+    for _ in range(300):
+        t.step(1, +1, shift=False, dt=1 / 30)  # joint 2 forward pushes the tool out in x
+    assert fk(t.target)[0][0] * 1000 <= x + 20.0 + 1e-6

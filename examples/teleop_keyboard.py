@@ -8,6 +8,7 @@ The same loop lerobot-record runs, without recording, to try the controls first:
     python examples/teleop_keyboard.py --tool 0,0,120      # steer a 120 mm pointer's tip
     python examples/teleop_keyboard.py --mode joint        # start in joint mode
     python examples/teleop_keyboard.py --home 10,15,40,0,45,35   # pose for H
+    python examples/teleop_keyboard.py --tool 0,0,200 --workspace-min=-2000,-2000,120
 
 --screen records part of the screen, such as RobotStudio's 3D view. Find the numbers
 with: python -m lerobot_camera_screen.pick
@@ -49,6 +50,8 @@ parser.add_argument("--display", action="store_true", help="show cameras and joi
 parser.add_argument("--mode", choices=["cartesian", "joint"], default="cartesian")
 parser.add_argument("--tool", default="0,0,0", help="steered point in tool0, mm: x,y,z")
 parser.add_argument("--speed", type=float, default=200.0, help="tool speed, mm/s")
+parser.add_argument("--workspace-min", help="workspace box, base frame, mm: x,y,z")
+parser.add_argument("--workspace-max", help="workspace box, base frame, mm: x,y,z")
 parser.add_argument("--home", help="joint angles for H, deg: j1,...,j6 (default: start pose)")
 args = parser.parse_args()
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
@@ -59,13 +62,19 @@ if args.realsense:
 if args.screen:
     region = [int(v) for v in args.screen.split(",")]
     cameras["front"] = ScreenCameraConfig(region=region, fps=30, width=640, height=480)
+def floats(text):
+    return [float(v) for v in text.split(",")] if text else None
+
+
+tool = floats(args.tool)
+box = {"workspace_min_mm": floats(args.workspace_min),
+       "workspace_max_mm": floats(args.workspace_max)}
 robot = GoFa(GoFaConfig(rws_url=args.rws, connect_timeout_s=60, cameras=cameras,
                         gripper_close_signal=args.gripper,
-                        gripper_closed_signal=args.gripper_feedback))
+                        gripper_closed_signal=args.gripper_feedback, tool_mm=tool, **box))
 teleop = GoFaKeyboard(GoFaKeyboardConfig(
-    rws_url=args.rws, gripper_signal=args.gripper, mode=args.mode,
-    tool_mm=[float(v) for v in args.tool.split(",")], linear_speed_mm_s=args.speed,
-    home_deg=[float(v) for v in args.home.split(",")] if args.home else None))
+    rws_url=args.rws, gripper_signal=args.gripper, mode=args.mode, tool_mm=tool,
+    linear_speed_mm_s=args.speed, home_deg=floats(args.home), **box))
 if args.display:
     init_visualization("rerun", session_name="teleop_keyboard")
 robot.connect()

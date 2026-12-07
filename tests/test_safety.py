@@ -98,3 +98,34 @@ def test_acceleration_brakes_before_the_goal():
         robot._last_action_time -= 1 / 30
     assert max(positions) <= 5.0 + 0.05  # no real overshoot
     assert abs(positions[-1] - 5.0) < 0.01  # and it gets there
+
+
+def test_workspace_floor_stops_the_tool_and_lets_it_back_up():
+    from lerobot_robot_abb.kinematics import fk
+
+    home = [10.0, 15.0, 40.0, 0.0, 35.0, 35.0]  # tool pointing straight down
+    z_home = fk(home)[0][2] * 1000
+    robot = make_robot()
+    robot.config.workspace_min_mm = [-2000.0, -2000.0, z_home - 30.0]  # floor 30 mm below
+    robot._last_target = list(home)
+    down = {f"j{i + 1}.pos": v for i, v in enumerate([10.0, 15.0, 60.0, 0.0, 15.0, 35.0])}
+    for _ in range(60):
+        robot.send_action(down)
+    z = fk(robot._last_target)[0][2] * 1000
+    assert z >= z_home - 30.0 - 1e-6  # never below the floor
+    assert z < z_home - 20.0  # but it did get close
+    stuck = list(robot._last_target)
+    robot.send_action({f"j{i + 1}.pos": v for i, v in enumerate(home)})  # back up
+    assert robot._last_target != stuck
+
+
+def test_robot_outside_the_box_may_move_back_in():
+    robot = make_robot()
+    robot._last_target = [10.0, 15.0, 40.0, 0.0, 35.0, 35.0]
+    from lerobot_robot_abb.kinematics import fk
+    x = fk(robot._last_target)[0][0] * 1000
+    robot.config.workspace_max_mm = [x - 50.0, 2000.0, 2000.0]  # starts 50 mm outside
+    before = robot._outside_workspace_mm(robot._last_target)
+    back = [10.0, 5.0, 40.0, 0.0, 35.0, 35.0]
+    robot.send_action({f"j{i + 1}.pos": v for i, v in enumerate(back)})
+    assert robot._outside_workspace_mm(robot._last_target) < before

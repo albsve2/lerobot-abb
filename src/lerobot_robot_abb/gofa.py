@@ -19,6 +19,7 @@ from lerobot.robots import Robot
 from .config_gofa import GoFaConfig
 from .egm import EgmClient
 from .gripper import RwsGripper
+from .kinematics import outside_box_mm
 from .rws import RwsClient
 
 log = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ class GoFa(Robot):
         self._velocity = [0.0] * 6  # deg/s per joint, as sent
         self._last_action_time: float | None = None
         self._last_nan_warning = float("-inf")
+        self._last_workspace_warning = float("-inf")
         self.joint_limits_deg = config.joint_limits_deg
 
     # ---- features LeRobot uses to build datasets and policies ----
@@ -206,6 +208,11 @@ class GoFa(Robot):
             obs[name] = cam.async_read()
         return obs
 
+    def _outside_workspace_mm(self, joints_deg: list[float]) -> float:
+        """How far the tool point is outside the workspace box, 0 when inside."""
+        return outside_box_mm(joints_deg, [v / 1000.0 for v in self.config.tool_mm],
+                              self.config.workspace_min_mm, self.config.workspace_max_mm)
+
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
         self._check_egm()
         asked = [float(action[f"{j}.pos"]) for j in JOINT_NAMES]
@@ -253,6 +260,20 @@ class GoFa(Robot):
                 delta[i] = v * dt
         safe = [c + d for c, d in zip(current, delta)]
         self._velocity = [d / dt for d in delta]
+
+        # Safety layer 4: keep the tool inside the workspace box. A step that takes it
+        # further outside is refused; steps back towards the box are always allowed, so a
+        # robot that starts outside can get in.
+        if self.config.workspace_min_mm or self.config.workspace_max_mm:
+            outside_now = self._outside_workspace_mm(current)
+            outside_next = self._outside_workspace_mm(safe)
+            if outside_next > 0.0 and outside_next >= outside_now - 1e-6:
+                safe = list(current)
+                self._velocity = [0.0] * 6
+                if now - self._last_workspace_warning > 2.0:
+                    self._last_workspace_warning = now
+                    log.warning("Workspace limit: holding, the tool would be %.0f mm "
+                                "outside the box", outside_next)
 
         if self.config.log_targets:
             log.info("asked %s sent %s", [round(v, 2) for v in asked],

@@ -1,0 +1,44 @@
+name: pypi
+
+# Publishes one released version to PyPI. Started by hand: Actions > pypi > Run workflow,
+# then pick the version tag (for example v0.1.0) under "Use workflow from".
+# Uses trusted publishing, so no API token is stored in GitHub. PyPI must list this
+# repository, this file (pypi.yml) and the environment "pypi" as a trusted publisher.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write  # trusted publishing
+    steps:
+      - name: Only from a version tag
+        run: |
+          case "${GITHUB_REF}" in
+            refs/tags/v*) ;;
+            *) echo "Run this from a version tag, not ${GITHUB_REF}"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate the EGM protocol code (egm_pb2.py is not in git)
+        run: |
+          pip install grpcio-tools
+          python -m grpc_tools.protoc -I src/lerobot_robot_abb/egm \
+            --python_out=src/lerobot_robot_abb/egm src/lerobot_robot_abb/egm/egm.proto
+
+      - name: Build
+        run: |
+          pip install build twine
+          python -m build
+          python -c "import zipfile,glob; z=zipfile.ZipFile(glob.glob('dist/*.whl')[0]); assert any(n.endswith('egm/egm_pb2.py') for n in z.namelist()), 'egm_pb2.py missing from the wheel'"
+          twine check dist/*
+
+      - uses: pypa/gh-action-pypi-publish@release/v1

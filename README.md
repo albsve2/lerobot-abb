@@ -123,6 +123,18 @@ are never switched on during a run: if they went off, a person should look first
 
 ## Installation
 
+From PyPI:
+
+```bash
+pip install lerobot-robot-abb                     # add [realsense,viz,sim] as needed
+```
+
+The controller also needs the RAPID module
+[`rapid/LeRobotEGM.mod`](rapid/LeRobotEGM.mod) from this repository, see
+[Controller setup](#controller-setup).
+
+From source, for development:
+
 ```bash
 git clone https://github.com/albsve2/lerobot-abb.git
 cd lerobot-abb
@@ -131,8 +143,8 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
 
-Generate the Python code for ABB's EGM protocol (needed once, and after updating
-`egm.proto`):
+Generate the Python code for ABB's EGM protocol (needed once in a source checkout, and
+after updating `egm.proto`; the PyPI package already contains it):
 
 ```bash
 python -m grpc_tools.protoc -I src/lerobot_robot_abb/egm \
@@ -348,6 +360,8 @@ simulation is for testing the pipeline and the safety layer.
 | `max_joint_accel_deg_s2` | `200` | speed changes gradually and joints brake before their goal; `0` turns it off |
 | `joint_limits_deg` | `None` | `[(lo, hi), ...]` in degrees; read from the controller if `rws_url` is set |
 | `joint_limit_margin_deg` | `2.0` | targets stay this far inside the limits |
+| `workspace_min_mm`, `workspace_max_mm` | `None` | box for the tool point, base frame, mm `[x, y, z]`; steps that leave it are refused, steps back in always allowed |
+| `tool_mm` | `[0, 0, 0]` | tool point for the workspace box, in tool0's frame, mm |
 | `watchdog_timeout_s` | `0.2` | hold position if no new target arrives |
 | `connect_timeout_s` | `30` | how long `connect()` waits for EGM |
 | `restart_after_s` | `3.0` | EGM stuck this long: restart RAPID via RWS |
@@ -369,6 +383,7 @@ simulation is for testing the pipeline and the safety layer.
 | `mode` | `cartesian` | start mode: `cartesian` or `joint` |
 | `linear_speed_mm_s` | `200` | tool speed while a key is held, Cartesian mode |
 | `tool_mm` | `[0, 0, 0]` | steered point in tool0's frame, mm; a 120 mm pointer is `[0, 0, 120]` |
+| `workspace_min_mm`, `workspace_max_mm` | `None` | the robot's workspace box; set both to the same values so the target stops at the limit too |
 | `speed_deg_s` | `15` | joint speed while a key is held |
 | `slow_factor` | `0.2` | speed factor with Shift |
 | `home_deg` | `None` | home pose for `h`; `None`: pose at start |
@@ -401,6 +416,9 @@ pytest
 
 The tests use a fake EGM controller over UDP and recorded RWS answers, so they run
 anywhere. GitHub Actions runs them on Python 3.12 and 3.13 for every push.
+
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). How to tag a version and publish it
+is in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Roadmap
 

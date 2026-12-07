@@ -1,20 +1,22 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
+# Keep the underscores: LeRobot finds plugins by this exact name (lerobot_robot_...)
+# and imports it as a module. pip install lerobot-robot-abb still works.
 name = "lerobot_robot_abb"
-version = "0.0.1"
+version = "0.1.0"
 description = "ABB robots in Hugging Face LeRobot, over Externally Guided Motion (EGM) and Robot Web Services. First target: GoFa on OmniCore."
 readme = "README.md"
 requires-python = ">=3.12"  # LeRobot 0.7 needs 3.12
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "LICENSES/*"]
 authors = [{ name = "Albin Svensson" }]
 keywords = ["robotics", "lerobot", "abb", "gofa", "egm", "imitation-learning"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
@@ -39,6 +41,7 @@ train = ["lerobot[training]"]  # lerobot-train
 [project.urls]
 Homepage = "https://github.com/albsve2/lerobot-abb"
 Issues = "https://github.com/albsve2/lerobot-abb/issues"
+Changelog = "https://github.com/albsve2/lerobot-abb/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]
