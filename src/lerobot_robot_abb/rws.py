@@ -23,6 +23,11 @@ _ACCEPT = {"Accept": "application/hal+json;v=2.0"}
 _FORM = {**_ACCEPT, "Content-Type": "application/x-www-form-urlencoded;v=2.0"}
 
 
+# Signals are read and written from the 30 Hz loop and its helper threads: a request
+# that hangs must give up long before the 5 s used for everything else.
+SIGNAL_TIMEOUT_S = 1.0
+
+
 class RwsError(RuntimeError):
     pass
 
@@ -36,9 +41,10 @@ class RwsClient:
         self.session.auth = (user, password)
         self.session.verify = False
 
-    def _request(self, method: str, path: str, **kw) -> requests.Response:
+    def _request(self, method: str, path: str, timeout: float = 5.0,
+                 **kw) -> requests.Response:
         try:
-            r = self.session.request(method, self.url + path, timeout=5, **kw)
+            r = self.session.request(method, self.url + path, timeout=timeout, **kw)
         except requests.RequestException as err:
             raise RwsError(f"RWS not reachable at {self.url}: {err}") from err
         if r.status_code >= 400:
@@ -129,13 +135,14 @@ class RwsClient:
 
     def get_signal(self, name: str) -> int:
         """Value of a digital signal, 0 or 1. name may be the bare signal name."""
-        data = self._request("GET", self._signal_path(name), headers=_ACCEPT).json()
+        data = self._request("GET", self._signal_path(name), timeout=SIGNAL_TIMEOUT_S,
+                             headers=_ACCEPT).json()
         return int(data["_embedded"]["resources"][0]["lvalue"])
 
     def set_signal(self, name: str, value: int) -> None:
         """Set a digital output (or a virtual input) to 0 or 1."""
-        self._request("POST", self._signal_path(name) + "/set-value", headers=_FORM,
-                      data={"lvalue": str(int(value))})
+        self._request("POST", self._signal_path(name) + "/set-value",
+                      timeout=SIGNAL_TIMEOUT_S, headers=_FORM, data={"lvalue": str(int(value))})
 
     def stop_rapid(self) -> None:
         self._request("POST", "/rw/rapid/execution/stop", headers=_FORM,

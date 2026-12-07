@@ -43,6 +43,8 @@ class RwsGripper:
         init_signals: str | None = None,
         poll_hz: float = 20.0,
         stale_after_s: float = 1.0,
+        fail_after_s: float = 10.0,
+        retry_after_s: float = 1.0,
     ):
         self.rws = rws
         self.close_signal = close_signal
@@ -51,6 +53,11 @@ class RwsGripper:
         self.init_signals = parse_signal_values(init_signals)
         self.poll_period_s = 1.0 / poll_hz
         self.stale_after_s = stale_after_s
+        self.fail_after_s = fail_after_s
+        self.retry_after_s = retry_after_s
+        self._retry_at = 0.0  # after a failed write, wait this long before the next try
+        self._write_error: Exception | None = None
+        self._last_stale_warning = 0.0
         self.commanded: bool | None = None  # True = closed
         self._feedback: bool | None = None
         self._feedback_time = 0.0
@@ -78,25 +85,50 @@ class RwsGripper:
             self._thread = None
 
     def command(self, close: bool) -> None:
+        """Open or close. A failed write is not an error for the caller: the gripper
+        keeps its last state, and the write is tried again after retry_after_s, as long
+        as the same command keeps coming (the 30 Hz loop sends it every step)."""
         if close == self.commanded:
             return
-        with self._lock:
-            # Release the other output first, so both are never 1 at the same time.
-            if self.open_signal is not None and close:
-                self.rws.set_signal(self.open_signal, 0)
-            self.rws.set_signal(self.close_signal, int(close))
-            if self.open_signal is not None and not close:
-                self.rws.set_signal(self.open_signal, 1)
+        now = time.perf_counter()
+        if now < self._retry_at:
+            return
+        try:
+            with self._lock:
+                # Release the other output first, so both are never 1 at the same time.
+                if self.open_signal is not None and close:
+                    self.rws.set_signal(self.open_signal, 0)
+                self.rws.set_signal(self.close_signal, int(close))
+                if self.open_signal is not None and not close:
+                    self.rws.set_signal(self.open_signal, 1)
+        except RwsError as err:
+            if self._write_error is None:
+                log.warning("Gripper %s failed, retrying every %.0f s: %s",
+                            "close" if close else "open", self.retry_after_s, err)
+            self._write_error = err
+            self._retry_at = now + self.retry_after_s
+            return
+        if self._write_error is not None:
+            log.info("Gripper writes work again")
+            self._write_error = None
         self.commanded = close
         log.info("Gripper %s", "close" if close else "open")
 
     def state(self) -> float:
-        """0.0 open, 1.0 closed. Without a feedback input, the last command."""
+        """0.0 open, 1.0 closed. Without a feedback input, the last command.
+
+        Short gaps in the feedback (RWS busy, a dropped request) give the last known
+        value and a warning. Only feedback older than fail_after_s is an error."""
         if self.closed_signal is None:
             return float(self.commanded)
-        age = time.perf_counter() - self._feedback_time
-        if age > self.stale_after_s:
+        now = time.perf_counter()
+        age = now - self._feedback_time
+        if age > self.fail_after_s:
             raise RwsError(f"No gripper feedback for {age:.1f} s: {self._error}")
+        if age > self.stale_after_s and now - self._last_stale_warning > 2.0:
+            self._last_stale_warning = now
+            log.warning("Gripper feedback is %.1f s old, using the last value: %s",
+                        age, self._error)
         return float(self._feedback)
 
     def _read_feedback(self) -> None:

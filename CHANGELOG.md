@@ -27,6 +27,9 @@ physical GoFa 12 on OmniCore.
   or several inputs (`'!name'` for an inverted input), and outputs set at connect, for
   example Zimmer MATCH with motor on and a workpiece recipe.
 - I/O signals on a device are found by their bare name.
+- Short RWS drops do not stop a recording: a failed gripper write is retried every
+  second, missing gripper feedback reuses the last value for up to 10 s, and signal
+  requests give up after 1 s instead of 5 s.
 - Forward and inverse kinematics for GoFa 12, checked against the controller.
 
 ### Teleoperator (`gofa_keyboard`)

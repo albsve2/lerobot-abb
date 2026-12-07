@@ -269,3 +269,63 @@ def test_zimmer_setup_from_the_real_controller():
 def test_init_signals_are_checked():
     with pytest.raises(ValueError):
         RwsGripper(FakeRws(), "ZG_DO1", init_signals="ZG_DO3=on")
+
+
+class FlakyRws(FakeRws):
+    """Like FakeRws, but the network can be switched off."""
+
+    def __init__(self, **signals):
+        super().__init__(**signals)
+        self.down = False
+
+    def get_signal(self, name):
+        if self.down:
+            raise RwsError("RWS not reachable: timed out")
+        return super().get_signal(name)
+
+    def set_signal(self, name, value):
+        if self.down:
+            raise RwsError("RWS not reachable: timed out")
+        super().set_signal(name, value)
+
+
+def test_failed_write_is_retried_not_raised(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("lerobot_robot_abb.gripper.time.perf_counter", lambda: clock[0])
+    rws = FlakyRws()
+    g = RwsGripper(rws, "doGripperClose", retry_after_s=1.0)
+    g.connect()
+    rws.down = True
+    g.command(True)  # fails quietly, the gripper keeps its state
+    assert g.commanded is False
+    rws.down = False
+    clock[0] += 0.5
+    g.command(True)  # too soon: no new request, so a dead link cannot slow the loop
+    assert rws.writes == []
+    clock[0] += 0.6
+    g.command(True)
+    assert g.commanded is True
+    assert rws.writes == [("doGripperClose", 1)]
+
+
+def test_short_feedback_gap_keeps_last_value(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("lerobot_robot_abb.gripper.time.perf_counter", lambda: clock[0])
+    rws = FlakyRws(doGripperClose=1, diGripperClosed=1)
+    g = RwsGripper(rws, "doGripperClose", closed_signal="diGripperClosed",
+                   stale_after_s=1.0, fail_after_s=10.0)
+    g._read_feedback()  # what connect() and the poll thread do
+    clock[0] += 3.0  # RWS gone for 3 s
+    assert g.state() == 1.0
+    clock[0] += 8.0  # 11 s: something is really wrong
+    with pytest.raises(RwsError, match="No gripper feedback"):
+        g.state()
+
+
+def test_send_action_survives_a_gripper_write_failure(monkeypatch):
+    rws = FlakyRws()
+    g = RwsGripper(rws, "doGripperClose")
+    g.connect()
+    rws.down = True
+    g.command(True)  # what send_action does with gripper.pos 1.0
+    assert float(g.commanded) == 0.0  # recorded as still open, which is the truth
