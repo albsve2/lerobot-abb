@@ -442,7 +442,7 @@ If you use lerobot-abb in research, please cite it, see [CITATION.cff](CITATION.
 
 ## Acknowledgements
 
-Developed at Åutomate, Ångström Laboratory, Uppsala University.
+Developed at Uppsala University.
 Built on [Hugging Face LeRobot](https://github.com/huggingface/lerobot) and ABB's EGM
 protocol from [abb_libegm](https://github.com/ros-industrial/abb_libegm). The GoFa 12
 geometry comes from ROS-Industrial's
