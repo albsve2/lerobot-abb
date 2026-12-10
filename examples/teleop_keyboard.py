@@ -43,7 +43,12 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--rws", default="https://127.0.0.1:80")
 parser.add_argument("--fps", type=float, default=30.0)
 parser.add_argument("--gripper", help="close output, e.g. doGripperClose")
-parser.add_argument("--gripper-feedback", help="closed input, e.g. diGripperClosed")
+parser.add_argument("--gripper-feedback",
+                    help="closed input, e.g. diGripperClosed; !name: closed at 0")
+parser.add_argument("--gripper-open", help="open output held opposite, e.g. ZG_DO0")
+parser.add_argument("--gripper-init", help="outputs set on connect, e.g. ZG_DO3=1,ZG_DO6=1")
+parser.add_argument("--zimmer", action="store_true",
+                    help="Zimmer MATCH preset: ZG_DO1 close, ZG_DO0 open, !ZG_DI0, recipe 2")
 parser.add_argument("--realsense", help="serial number, shown by: lerobot-find-cameras realsense")
 parser.add_argument("--screen", help="screen region left,top,width,height")
 parser.add_argument("--display", action="store_true", help="show cameras and joints in Rerun")
@@ -54,6 +59,11 @@ parser.add_argument("--workspace-min", help="workspace box, base frame, mm: x,y,
 parser.add_argument("--workspace-max", help="workspace box, base frame, mm: x,y,z")
 parser.add_argument("--home", help="joint angles for H, deg: j1,...,j6 (default: start pose)")
 args = parser.parse_args()
+if args.zimmer:
+    args.gripper = args.gripper or "ZG_DO1"
+    args.gripper_open = args.gripper_open or "ZG_DO0"
+    args.gripper_feedback = args.gripper_feedback or "!ZG_DI0"
+    args.gripper_init = args.gripper_init or "ZG_DO3=1,ZG_DO5=0,ZG_DO6=1,ZG_DO7=0"
 logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 
 cameras = {}
@@ -71,6 +81,8 @@ box = {"workspace_min_mm": floats(args.workspace_min),
        "workspace_max_mm": floats(args.workspace_max)}
 robot = GoFa(GoFaConfig(rws_url=args.rws, connect_timeout_s=60, cameras=cameras,
                         gripper_close_signal=args.gripper,
+                        gripper_open_signal=args.gripper_open,
+                        gripper_init_signals=args.gripper_init,
                         gripper_closed_signal=args.gripper_feedback, tool_mm=tool, **box))
 teleop = GoFaKeyboard(GoFaKeyboardConfig(
     rws_url=args.rws, gripper_signal=args.gripper, mode=args.mode, tool_mm=tool,
@@ -95,15 +107,17 @@ try:
         loops += 1
         if time.perf_counter() >= next_print:
             # Short enough not to wrap: a wrapped line breaks the \r overwrite.
-            line = " ".join(f"{obs[f'j{i}.pos']:7.1f}" for i in range(1, 7))
+            # Tool position first: it is what you read off while jogging.
+            tool = teleop.tool_position_mm()
+            line = ""
+            if tool is not None:
+                line += "xyz " + " ".join(f"{v:5.0f}" for v in tool) + " mm | "
+            line += "cart" if teleop.mode == "cartesian" else f"j{teleop.selected + 1}  "
             if "gripper.pos" in obs:
                 line += f" grip {obs['gripper.pos']:.0f}"
-            line += "  cart" if teleop.mode == "cartesian" else f"  j{teleop.selected + 1}  "
-            tool = teleop.tool_position_mm()
-            if tool is not None:
-                line += " | " + " ".join(f"{v:6.0f}" for v in tool) + " mm"
+            line += " | " + " ".join(f"{obs[f'j{i}.pos']:6.1f}" for i in range(1, 7))
             hz = loops / (time.perf_counter() - loop_start)
-            print(f"{line} {hz:5.1f} Hz", end="\r")
+            print(f"{line} {hz:4.0f} Hz", end="\r")
             next_print += 0.2
         # Sleep what is left of the period, like lerobot-record does.
         time.sleep(max(0.0, dt - (time.perf_counter() - t0)))
