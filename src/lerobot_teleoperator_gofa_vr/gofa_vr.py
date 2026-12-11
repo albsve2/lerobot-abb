@@ -11,6 +11,7 @@ Right controller:
                              where the hand is then, like lifting a mouse.
     Trigger (index finger)   open / close the gripper (when gripper_signal is set)
     A                        drive back to the home pose (grip stops it)
+    B                        the episode succeeded (an event for HIL-SERL, see below)
     Thumbstick left / right  scale 0.2 to 1.0, for fine motion
 
 The tool never moves faster than max_speed_mm_s or turns faster than max_rot_deg_s,
@@ -18,6 +19,10 @@ however fast the hand does. Goals are turned into joints with lerobot_robot_abb'
 inverse kinematics, starting from the current joints, and a step that cannot be made
 (out of reach, a joint limit, too close to a singularity, out of the workspace box) is
 refused, exactly as in the keyboard teleoperator.
+
+For LeRobot's human-in-the-loop training (HIL-SERL), get_teleop_events() reports the
+grip as an intervention (the human has taken over) and B as a successful end of the
+episode, the same events the gamepad and keyboard teleoperators give.
 
 The tool holds when the grip is released, when no message has arrived for
 stale_timeout_s (headset off, Wi-Fi lost, page closed), and when tracking jumps. After
@@ -34,6 +39,7 @@ from typing import Any
 
 import numpy as np
 from lerobot.teleoperators import Teleoperator
+from lerobot.teleoperators.utils import TeleopEvents
 from lerobot_robot_abb.cartesian import solve_step
 from lerobot_robot_abb.kinematics import fk
 from lerobot_robot_abb.rws import RwsClient
@@ -66,6 +72,7 @@ class GoFaVR(Teleoperator):
         self.gripper_closed: bool | None = None
         self._last_gripper_word: str | None = None
         self._a_was = False
+        self._b_was = False
         self.home: list[float] | None = None
         self.homing = False
         self._last_time: float | None = None
@@ -213,6 +220,24 @@ class GoFaVR(Teleoperator):
                 self.gripper_closed = not self.gripper_closed
                 log.info("Gripper %s", "close" if self.gripper_closed else "open")
             self._last_gripper_word = word
+
+    def get_teleop_events(self, now: float | None = None) -> dict[TeleopEvents, bool]:
+        """Events for LeRobot's human-in-the-loop training (HIL-SERL): the grip held on a
+        live headset is an intervention, and a press of B ends the episode as a success."""
+        now = time.perf_counter() if now is None else now
+        with self._lock:
+            message = self._message or {}
+            age = math.inf if self._message_time is None else now - self._message_time
+        live = age <= self.config.stale_timeout_s
+        b = live and bool(message.get("reservedButtonB", False))
+        success = b and not self._b_was
+        self._b_was = b
+        return {
+            TeleopEvents.IS_INTERVENTION: live and bool(message.get("move", False)),
+            TeleopEvents.TERMINATE_EPISODE: success,
+            TeleopEvents.SUCCESS: success,
+            TeleopEvents.RERECORD_EPISODE: False,
+        }
 
     @property
     def _tool_m(self) -> np.ndarray:

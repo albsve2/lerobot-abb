@@ -51,6 +51,7 @@ lerobot-record \
 - [Record a dataset](#record-a-dataset)
 - [Train a policy](#train-a-policy)
 - [Run a policy](#run-a-policy)
+- [URDF](#urdf)
 - [Simulation with RobotStudio](#simulation-with-robotstudio)
 - [Configuration](#configuration)
 - [Development](#development)
@@ -298,6 +299,7 @@ a controller and only prints where the tool would go.
 | Grip (hold) | the tool follows the hand, position and rotation; release to stop, press again to carry on from where the hand is |
 | Trigger | open / close the gripper (with `gripper_signal`) |
 | `A` | drive all joints back home; the grip cancels |
+| `B` | episode succeeded: an event for LeRobot's human-in-the-loop training (HIL-SERL) |
 | Thumbstick left / right | scale 0.2 to 1.0, for fine motion |
 
 The tool never moves faster than `max_speed_mm_s` or turns faster than `max_rot_deg_s`.
@@ -317,6 +319,12 @@ lerobot-record \
   --dataset.num_episodes=50 --dataset.episode_time_s=20 --dataset.reset_time_s=20 \
   --dataset.push_to_hub=false
 ```
+
+With a second camera on the flange, add it next to the fixed one, for example
+`wrist: {type: intelrealsense, serial_number_or_name: '263522072377', width: 640, height: 480, fps: 30}`.
+A wrist camera needs a USB 3 cable (5 Gbps); a USB 2 cable makes the RealSense fail to
+start. With the VR controller, use `--teleop.type=gofa_vr` and the same `tool_mm`,
+workspace and gripper settings as the robot.
 
 Leave out the gripper flags if you have no gripper. During the reset time, press `h` to
 drive home, reset the scene and press `→` to start the next episode. LeRobot 0.7 adds a
@@ -355,6 +363,28 @@ lerobot-rollout --strategy.type=base \
 
 The robot, cameras and gripper must be configured exactly as when the dataset was
 recorded. All safety limits apply to policy actions too. `Ctrl+C` stops.
+
+SmolVLA works the same way with `--policy.path` pointing at its checkpoint and
+`--rename_map="{observation.images.front: observation.images.camera1}"` (add
+`observation.images.wrist: observation.images.camera2` for a wrist camera). Lessons from
+a physical GoFa:
+
+- Run on mains power and in the laptop's performance mode: on battery a SmolVLA step took
+  about 1 s instead of 0.25 s.
+- With `--inference.type=rtc` (smooth motion, the next chunk is computed while the robot
+  moves), also pass `--inference.max_observation_age_s=10` and
+  `--inference.action_starvation_grace_s=5`: the first, cold inference takes several
+  seconds, and the defaults end the run before it is warm. `--inference.type=sync` needs
+  neither, but pauses at every new chunk.
+- With few episodes, an earlier checkpoint can do better than the last one.
+
+## URDF
+
+`python -m lerobot_robot_abb.urdf --tool 0,0,200 -o gofa12.urdf` writes a URDF of GoFa 12
+made from the same chain as `lerobot_robot_abb.kinematics`, with joints `joint_1` to
+`joint_6` and the frames `tool0` and `tcp`. Tools that need a URDF, such as LeRobot's
+placo-based kinematics for HIL-SERL or MuJoCo, then describe the same robot; the tests
+check both against our forward kinematics. It has no meshes.
 
 ## Simulation with RobotStudio
 

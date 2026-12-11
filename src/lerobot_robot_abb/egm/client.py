@@ -38,6 +38,8 @@ class EgmClient:
         self._last_packet_time = 0.0
         self._mci_state = "MCI_UNDEFINED"
         self._motor_state = "MOTORS_UNDEFINED"
+        self._force: list[float] | None = None  # measuredForce, if the controller sends it
+        self._utilization: float | None = None  # utilizationRate, % of motor capacity
         self._intervals: list[float] = []  # for jitter measurements in phase 1
 
         self._sock: socket.socket | None = None
@@ -89,6 +91,20 @@ class EgmClient:
     def motor_state(self) -> str:
         with self._lock:
             return self._motor_state
+
+    @property
+    def measured_force(self) -> list[float] | None:
+        """The six values of EGM's measuredForce (force x, y, z then torque x, y, z), or
+        None if the controller does not send them. What they mean depends on the
+        controller's options; check them with examples/egm_status.py before use."""
+        with self._lock:
+            return None if self._force is None else list(self._force)
+
+    @property
+    def utilization_rate(self) -> float | None:
+        """EGM's utilizationRate, or None if the controller does not send it."""
+        with self._lock:
+            return self._utilization
 
     def is_running(self, max_age_s: float = 0.1) -> bool:
         """True if packets are fresh AND EGM reports that it is using our targets."""
@@ -165,6 +181,10 @@ class EgmClient:
                 self._feedback_deg = feedback
                 self._mci_state = mci_names.Name(robot_msg.mciState.state)
                 self._motor_state = motor_names.Name(robot_msg.motorState.state)
+                if robot_msg.HasField("measuredForce") and robot_msg.measuredForce.force:
+                    self._force = list(robot_msg.measuredForce.force)
+                if robot_msg.HasField("utilizationRate"):
+                    self._utilization = robot_msg.utilizationRate
 
                 stale = (now - self._target_time) > self.watchdog_timeout_s
                 if self._target_deg is None or stale:

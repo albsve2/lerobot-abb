@@ -15,6 +15,18 @@ change settings or behaviour.
   limits, hold on lost messages and tracking jumps, trigger for the gripper, A for home.
   Install with `pip install "lerobot-robot-abb[vr]"`.
 - `examples/teleop_vr.py`, with `--no-robot` to try the headset without a controller.
+- `gofa_vr.get_teleop_events()`: the grip is an intervention and B a successful end of
+  the episode, the events LeRobot's human-in-the-loop training (HIL-SERL) reads.
+- `python -m lerobot_robot_abb.urdf`: a URDF of GoFa 12 made from the same chain as our
+  kinematics, checked against it and against LeRobot's placo-based kinematics.
+- `EgmClient.measured_force` and `utilization_rate`, when the controller sends them,
+  also shown by `examples/egm_status.py`. To find out what a GoFa reports before using
+  them as observations.
+- `--wrist SERIAL` in the teleop examples for a second RealSense on the flange.
+- `examples/eval_trials.py` and `lerobot_robot_abb.trials`: record policy trials per
+  marked position and print a comparison table.
+- README: two-camera recording, the URDF, and SmolVLA on a physical robot (power mode,
+  RTC settings).
 
 ### Changed
 

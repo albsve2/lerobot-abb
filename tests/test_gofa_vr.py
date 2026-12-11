@@ -283,3 +283,20 @@ def test_lerobot_discovers_gofa_vr():
     register_third_party_plugins()
     teleop = make_teleoperator_from_config(TeleoperatorConfig.get_choice_class("gofa_vr")())
     assert type(teleop).__name__ == "GoFaVR"
+
+
+def test_teleop_events_for_hil_serl():
+    from lerobot.teleoperators.utils import TeleopEvents
+
+    t = make_vr()
+    t.feed(msg(move=True), now=100.0)
+    ev = t.get_teleop_events(now=100.01)
+    assert ev[TeleopEvents.IS_INTERVENTION] and not ev[TeleopEvents.SUCCESS]
+    b = msg(move=False)
+    b["reservedButtonB"] = True
+    t.feed(b, now=100.02)
+    ev = t.get_teleop_events(now=100.03)
+    assert ev[TeleopEvents.SUCCESS] and ev[TeleopEvents.TERMINATE_EPISODE]
+    assert not ev[TeleopEvents.IS_INTERVENTION]
+    assert not t.get_teleop_events(now=100.04)[TeleopEvents.SUCCESS]  # once per press
+    assert not t.get_teleop_events(now=101.0)[TeleopEvents.IS_INTERVENTION]  # stale

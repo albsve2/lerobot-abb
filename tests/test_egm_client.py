@@ -26,6 +26,8 @@ class FakeController(threading.Thread):
         self.pos = list(START)
         self.stop_flag = False
         self.answers = 0
+        self.force = None  # measuredForce to send, if any
+        self.utilization = None
 
     def run(self):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -38,6 +40,10 @@ class FakeController(threading.Thread):
             is_running = self.answers >= self.start_running_after
             msg.mciState.state = running if is_running else stopped
             msg.motorState.state = egm_pb2.EgmMotorState.MOTORS_ON
+            if self.force is not None:
+                msg.measuredForce.force.extend(self.force)
+            if self.utilization is not None:
+                msg.utilizationRate = self.utilization
             sock.sendto(msg.SerializeToString(), ("127.0.0.1", self.port))
             try:
                 reply = egm_pb2.EgmSensor()
@@ -102,3 +108,16 @@ def test_detects_lost_controller(setup):
     time.sleep(0.2)
     assert not client.is_running()
     assert client.feedback_age() > 0.1
+
+
+def test_force_and_utilization_only_when_sent(setup):
+    client, ctrl = setup
+    client.wait_for_feedback(2)
+    assert client.measured_force is None and client.utilization_rate is None
+    ctrl.force = [1.0, -2.0, 3.5, 0.1, 0.2, 0.3]
+    ctrl.utilization = 12.5
+    end = time.perf_counter() + 2.0
+    while time.perf_counter() < end and client.measured_force is None:
+        time.sleep(0.01)
+    assert client.measured_force == [1.0, -2.0, 3.5, 0.1, 0.2, 0.3]
+    assert client.utilization_rate == 12.5

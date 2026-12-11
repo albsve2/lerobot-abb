@@ -4,7 +4,8 @@ The same loop lerobot-record runs, without recording, to try the controls first:
     python examples/teleop_vr.py --no-robot                  # headset only, no controller
     python examples/teleop_vr.py --rws https://127.0.0.1:80  # RobotStudio
     python examples/teleop_vr.py --rws https://192.168.125.1 --zimmer --tool 0,0,200 \\
-        --workspace-min=-490,250,0 --workspace-max=120,1150,350 --speed 80
+        --workspace-min=-490,250,0 --workspace-max=120,1150,350 --speed 80 \\
+        --realsense 233622077350 --wrist 263522072377
 
 Then put on the headset, open https://<this PC's IP>:4443 in the Quest browser, accept
 the certificate warning and start the session. The PC prints its address at start.
@@ -12,6 +13,7 @@ the certificate warning and start the session. The PC prints its address at star
     Grip (middle finger)     hold to move the tool with the hand, release to stop
     Trigger (index finger)   open / close the gripper
     A                        home           Thumbstick left / right   scale 0.2 to 1.0
+    B                        episode succeeded (HIL-SERL)
     Ctrl+C                   stop
 
 --no-robot needs neither a controller nor RWS: it starts from the lab's start pose and
@@ -47,6 +49,7 @@ parser.add_argument("--gripper-init", help="outputs set on connect, e.g. ZG_DO3=
 parser.add_argument("--zimmer", action="store_true",
                     help="Zimmer MATCH preset: ZG_DO1 close, ZG_DO0 open, !ZG_DI0, recipe 2")
 parser.add_argument("--realsense", help="serial number, shown by: lerobot-find-cameras realsense")
+parser.add_argument("--wrist", help="serial number of a second RealSense on the flange")
 parser.add_argument("--tool", default="0,0,0", help="steered point in tool0, mm: x,y,z")
 parser.add_argument("--speed", type=float, default=150.0, help="highest tool speed, mm/s")
 parser.add_argument("--rot-speed", type=float, default=45.0, help="highest tool turn, deg/s")
@@ -101,6 +104,8 @@ else:
     cameras = {}
     if args.realsense:
         cameras["front"] = RealSenseCameraConfig(args.realsense, fps=30, width=640, height=480)
+    if args.wrist:
+        cameras["wrist"] = RealSenseCameraConfig(args.wrist, fps=30, width=640, height=480)
     robot = GoFa(GoFaConfig(rws_url=args.rws, connect_timeout_s=60, cameras=cameras,
                             gripper_close_signal=args.gripper,
                             gripper_open_signal=args.gripper_open,
