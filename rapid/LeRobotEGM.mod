@@ -26,7 +26,7 @@ MODULE LeRobotEGM
     PERS tooldata tZimmer := [TRUE, [[0, 0, 200], [1, 0, 0, 0]],
                               [1.9, [0, 0, 70], [1, 0, 0, 0], 0, 0, 0]];
 
-    ! Home pose (same as the wave system). Not used by main: see go_hem.
+    ! Home pose. Not used by main: see go_hem.
     CONST jointtarget hem := [[-3.63, 16.33, 45.59, 0.49, 28.76, 90.0],
                               [9E+09,9E+09,9E+09,9E+09,9E+09,9E+09]];
 

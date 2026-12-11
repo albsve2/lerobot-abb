@@ -32,10 +32,11 @@ lerobot-record \
   --dataset.num_episodes=50
 ```
 
-> **Status: early development (0.0.x).** Teleoperation, recording, training and policy
-> rollout work end to end against a virtual GoFa 12 (RobotWare 7.18) in RobotStudio: an
-> ACT policy trained on 10 episodes reaches a cube in places it has not seen. Tests on a
-> physical GoFa are in progress. Expect breaking changes until 0.1.
+> **Status: early (0.1).** Teleoperation, recording, training and policy rollout work end
+> to end on a physical GoFa 12 (OmniCore, RobotWare 7.18) and on a virtual one in
+> RobotStudio. An ACT policy trained on 30 episodes with one fixed camera picks up a cube
+> and drops it in a box; grasps are not yet reliable, which a wrist camera should
+> improve. Settings may still change before 1.0.
 
 ## Contents
 
@@ -438,8 +439,10 @@ is in [docs/RELEASING.md](docs/RELEASING.md).
 - [x] Keyboard teleoperation, recording and training with LeRobot
 - [x] Policy rollout verified end to end (ACT reaches a cube in RobotStudio)
 - [x] Gripper over controller I/O, RealSense and screen cameras
-- [ ] Measurements and policy runs on a physical GoFa
-- [x] Cartesian teleoperation (move the tool, inverse kinematics)
+- [x] Cartesian teleoperation (move the tool, inverse kinematics), workspace box
+- [x] Pick and place with an ACT policy on a physical GoFa
+- [ ] Wrist camera for more reliable grasps
+- [ ] VR teleoperation with a Meta Quest controller
 - [ ] Release on PyPI
 
 ## Contributing
