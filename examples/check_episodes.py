@@ -4,11 +4,12 @@
 
 For every episode: length, joints at the start and at the end, and a warning when an
 episode starts somewhere else than the others (a sign that the reset went wrong).
-Saves episodes_overview.png with the first and last camera frame of every episode,
+Saves outputs/episodes_overview.png with the first and last camera frame of every episode,
 so you can see where the marker was and where the arm ended up.
 """
 
 import argparse
+from pathlib import Path
 
 import numpy as np
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
@@ -17,7 +18,7 @@ from PIL import Image, ImageDraw
 parser = argparse.ArgumentParser()
 parser.add_argument("repo_id", help="dataset name, with the date and time LeRobot added")
 parser.add_argument("--camera", default="observation.images.front")
-parser.add_argument("--out", default="episodes_overview.png")
+parser.add_argument("--out", default="outputs/episodes_overview.png")
 args = parser.parse_args()
 
 ds = LeRobotDataset(args.repo_id)
@@ -50,5 +51,6 @@ if odd:
     print(f"WARNING: episodes {odd} start somewhere else. Check them, or record again.")
 else:
     print("All episodes start at the same pose.")
+Path(args.out).parent.mkdir(parents=True, exist_ok=True)
 sheet.save(args.out)
 print(f"Saved {args.out}: left column first frame, right column last frame")

@@ -14,3 +14,6 @@ src/lerobot_robot_abb/egm/egm_pb2.py
 docs/projektlogg.md
 docs/projektlogg.pdf
 docs/build_pdf.py
+
+# Output of examples/check_episodes.py, before it moved to outputs/
+episodes_overview.png
