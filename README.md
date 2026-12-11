@@ -284,6 +284,27 @@ with `python examples/check_kinematics.py`. Other GoFa sizes need their own geom
 The layout avoids the keys `lerobot-record` listens to (`←`, `→`, `Esc`, `n`, `r`, `q`).
 Keys are read globally, so do not type in other windows while recording.
 
+VR teleoperation with a Meta Quest (`gofa_vr`, preview: not yet tried on a physical
+robot). Install `pip install "lerobot-robot-abb[vr]"`, start
+`python examples/teleop_vr.py --rws https://127.0.0.1:80`, then open
+`https://<PC's IP>:4443` in the Quest browser and accept the certificate warning. The
+page is served from the PC with WebXR (the [teleop](https://github.com/SpesRobotics/teleop)
+package), so nothing is installed on the headset. The PC and the headset must reach each
+other: the same network, and port 4443 open in the firewall. `--no-robot` runs without
+a controller and only prints where the tool would go.
+
+| Right controller | Action |
+| --- | --- |
+| Grip (hold) | the tool follows the hand, position and rotation; release to stop, press again to carry on from where the hand is |
+| Trigger | open / close the gripper (with `gripper_signal`) |
+| `A` | drive all joints back home; the grip cancels |
+| Thumbstick left / right | scale 0.2 to 1.0, for fine motion |
+
+The tool never moves faster than `max_speed_mm_s` or turns faster than `max_rot_deg_s`.
+It holds when messages stop for 0.2 s or tracking jumps, and then waits for the grip to
+be released and pressed again. Steps are checked like the keyboard's: reach, joint
+limits, singularities and the workspace box.
+
 ## Record a dataset
 
 ```bash
@@ -403,6 +424,24 @@ simulation is for testing the pipeline and the safety layer.
 | `home_on_start` | `false` | drive to `home_deg` as soon as teleoperation starts (prefer the robot's `start_deg` under `lerobot-record`) |
 | `home_speed_deg_s` | `30` | speed of the joint farthest from home |
 | `gripper_signal` | `None` | gripper output, adds `gripper.pos` and the Space key |
+
+`--teleop.type=gofa_vr`
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `rws_url` | `https://127.0.0.1:80` | the teleoperator reads joints and limits over RWS |
+| `host`, `port` | `0.0.0.0`, `4443` | where the page for the headset is served |
+| `view_yaw_deg` | `0` | turns the hand's directions about z; `180` makes forward `-x` |
+| `follow_rotation` | `true` | follow the hand's rotation; `false` keeps the tool's orientation |
+| `max_speed_mm_s` | `150` | highest tool speed |
+| `max_rot_deg_s` | `45` | highest tool rotation speed |
+| `stale_timeout_s` | `0.2` | older messages count as lost: hold until the grip is pressed again |
+| `jump_mm`, `jump_deg` | `50`, `35` | larger moves between two messages count as a tracking jump |
+| `tool_mm` | `[0, 0, 0]` | steered point in tool0's frame, mm |
+| `workspace_min_mm`, `workspace_max_mm` | `None` | the robot's workspace box |
+| `home_deg` | `None` | home pose for `A`; `None`: pose at start |
+| `home_speed_deg_s`, `home_on_start` | `30`, `false` | as for `gofa_keyboard` |
+| `gripper_signal` | `None` | gripper output, adds `gripper.pos` and the trigger |
 
 Camera `type: screen`
 

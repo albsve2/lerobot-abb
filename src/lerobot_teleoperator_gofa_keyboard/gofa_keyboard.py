@@ -43,7 +43,8 @@ from typing import Any
 
 import numpy as np
 from lerobot.teleoperators import Teleoperator
-from lerobot_robot_abb.kinematics import fk, ik, outside_box_mm
+from lerobot_robot_abb.cartesian import MAX_JOINT_STEP_DEG, leaves_workspace, solve_step
+from lerobot_robot_abb.kinematics import fk
 from lerobot_robot_abb.rws import RwsClient
 
 from .config_gofa_keyboard import GoFaKeyboardConfig
@@ -71,7 +72,7 @@ def key_direction(held, up: bool, down: bool, view_yaw_deg: float = 0.0) -> list
             y += sign
     c, s = math.cos(math.radians(view_yaw_deg)), math.sin(math.radians(view_yaw_deg))
     return [c * x - s * y, s * x + c * y, float(int(up) - int(down))]
-MAX_JOINT_STEP_DEG = 3.0  # per call; more means the arm is near a singularity
+__all__ = ["GoFaKeyboard", "MAX_JOINT_STEP_DEG", "key_direction"]
 
 
 class GoFaKeyboard(Teleoperator):
@@ -250,11 +251,8 @@ class GoFaKeyboard(Teleoperator):
     def _leaves_workspace(self, new: list[float]) -> bool:
         """True if new puts the tool outside the workspace box and further out than now.
         Moving back towards the box is always allowed."""
-        lo, hi = self.config.workspace_min_mm, self.config.workspace_max_mm
-        if not lo and not hi:
-            return False
-        after = outside_box_mm(new, self._tool_m, lo, hi)
-        return after > 0.0 and after >= outside_box_mm(self.target, self._tool_m, lo, hi) - 1e-6
+        return leaves_workspace(new, self.target, self._tool_m,
+                                self.config.workspace_min_mm, self.config.workspace_max_mm)
 
     def _refuse(self, why: str) -> None:
         now = time.monotonic()
@@ -286,21 +284,13 @@ class GoFaKeyboard(Teleoperator):
         speed = self.config.linear_speed_mm_s / 1000.0
         speed *= self.config.slow_factor if shift else 1.0
         goal = p + d / np.linalg.norm(d) * speed * dt
-        q, pos_err, rot_err = ik(self.target, goal, self._orientation, tool)
-        m = self.config.joint_limit_margin_deg
-        why = None
-        if pos_err > 1e-3 or rot_err > 0.01:
-            why = "out of reach"
-        elif max(abs(a - b) for a, b in zip(q, self.target)) > MAX_JOINT_STEP_DEG:
-            why = "too close to a singularity"
-        elif any(not lo + m <= v <= hi - m for v, (lo, hi) in zip(q, self.limits)):
-            why = "a joint limit"
-        elif self._leaves_workspace(list(q)):
-            why = "the workspace limit"
+        q, why = solve_step(self.target, goal, self._orientation, tool, self.limits,
+                            self.config.joint_limit_margin_deg,
+                            self.config.workspace_min_mm, self.config.workspace_max_mm)
         if why is not None:
             self._refuse(why)
             return False
-        self.target = [float(v) for v in q]
+        self.target = q
         return True
 
     def step_home(self, dt: float) -> bool:

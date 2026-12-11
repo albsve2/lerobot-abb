@@ -1,0 +1,285 @@
+"""VR teleoperator: the controller-to-tool mapping and the teleoperator's logic, with a
+fake stream of WebXR messages instead of a headset, and no controller."""
+
+import math
+
+import numpy as np
+import pytest
+from lerobot_robot_abb.kinematics import fk
+from lerobot_teleoperator_gofa_vr import GoFaVR, GoFaVRConfig
+from lerobot_teleoperator_gofa_vr.mapping import (
+    Anchor,
+    Clutch,
+    goal_from_anchor,
+    is_jump,
+    limit_step,
+    rot_z,
+    rotation_angle,
+    scale_rotation,
+    webxr_to_base,
+)
+
+START = [119.6, 1.2, 68.0, 0.0, 20.8, 123.1]  # the lab's start pose
+TOOL_MM = [0.0, 0.0, 200.0]
+STILL = {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
+
+
+def webxr_quat_about_y(deg):
+    """A WebXR rotation about its y axis (the vertical), as a message quaternion."""
+    h = math.radians(deg) / 2
+    return {"x": 0.0, "y": math.sin(h), "z": 0.0, "w": math.cos(h)}
+
+
+def msg(x=0.0, y=1.0, z=0.0, orientation=STILL, move=True, gripper="open", a=False,
+        scale=1.0):
+    return {"position": {"x": x, "y": y, "z": z}, "orientation": orientation,
+            "move": move, "gripper": gripper, "reservedButtonA": a,
+            "reservedButtonB": False, "scale": scale}
+
+
+# ---------------------------------------------------------------- frames
+
+
+@pytest.mark.parametrize("webxr, base", [
+    ((0.0, 0.0, -1.0), (1.0, 0.0, 0.0)),   # forward (WebXR -z) is +x
+    ((-1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),   # left (WebXR -x) is +y
+    ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),    # up (WebXR +y) is +z
+])
+def test_webxr_directions_in_the_base_frame(webxr, base):
+    p, _ = webxr_to_base(dict(zip("xyz", webxr)), STILL)
+    assert np.allclose(p, base)
+
+
+def test_view_yaw_turns_the_hand_directions():
+    p, _ = webxr_to_base({"x": 0.0, "y": 0.0, "z": -1.0}, STILL, view_yaw_deg=90.0)
+    assert np.allclose(p, [0.0, 1.0, 0.0])  # forward is now +y
+    p, _ = webxr_to_base({"x": 0.0, "y": 0.0, "z": -1.0}, STILL, view_yaw_deg=180.0)
+    assert np.allclose(p, [-1.0, 0.0, 0.0])
+
+
+def test_turning_the_hand_about_the_vertical_is_a_turn_about_z():
+    _, R = webxr_to_base({"x": 0, "y": 0, "z": 0}, webxr_quat_about_y(30.0))
+    assert np.allclose(R, rot_z(30.0))  # counter-clockwise seen from above, both frames
+
+
+# ---------------------------------------------------------------- pure helpers
+
+
+def test_scale_rotation_halves_the_angle():
+    half = scale_rotation(rot_z(40.0), 0.5)
+    assert np.allclose(half, rot_z(20.0))
+
+
+def test_limit_step_caps_position_and_rotation():
+    p, R = limit_step(np.zeros(3), np.eye(3), np.array([0.1, 0.0, 0.0]), rot_z(90.0),
+                      max_m=0.005, max_rad=math.radians(1.5))
+    assert np.allclose(p, [0.005, 0.0, 0.0])
+    assert np.allclose(R, rot_z(1.5))
+
+
+def test_limit_step_reaches_a_close_goal():
+    p, R = limit_step(np.zeros(3), np.eye(3), np.array([0.001, 0.0, 0.0]), rot_z(0.5),
+                      max_m=0.005, max_rad=math.radians(1.5))
+    assert np.allclose(p, [0.001, 0.0, 0.0]) and np.allclose(R, rot_z(0.5))
+
+
+def test_jumps_are_seen_in_position_and_rotation():
+    I3 = np.eye(3)
+    assert not is_jump(np.zeros(3), I3, np.array([0.01, 0, 0]), I3, 0.05, 35.0)
+    assert is_jump(np.zeros(3), I3, np.array([0.06, 0, 0]), I3, 0.05, 35.0)
+    assert is_jump(np.zeros(3), I3, np.zeros(3), rot_z(40.0), 0.05, 35.0)
+
+
+def test_goal_follows_the_hand_scaled():
+    anchor = Anchor(np.zeros(3), np.eye(3), np.array([0.5, 0.2, 0.3]), np.eye(3))
+    p, R = goal_from_anchor(anchor, np.array([0.1, 0.0, 0.0]), rot_z(30.0), scale=0.5)
+    assert np.allclose(p, [0.55, 0.2, 0.3])
+    assert np.allclose(R, rot_z(15.0))
+    p, R = goal_from_anchor(anchor, np.array([0.1, 0.0, 0.0]), rot_z(30.0), scale=1.0,
+                            follow_rotation=False)
+    assert np.allclose(R, np.eye(3))
+
+
+def test_rotation_is_applied_in_the_base_frame():
+    """A tool pointing down still turns about the base's z when the hand does."""
+    tool_R = np.diag([1.0, -1.0, -1.0])  # tool z pointing down
+    anchor = Anchor(np.zeros(3), np.eye(3), np.zeros(3), tool_R)
+    _, R = goal_from_anchor(anchor, np.zeros(3), rot_z(30.0), scale=1.0)
+    assert np.allclose(R, rot_z(30.0) @ tool_R)
+
+
+# ---------------------------------------------------------------- clutch
+
+
+def tool_pose():
+    return np.array([0.5, 0.2, 0.3]), np.eye(3)
+
+
+def hand(x=0.0):
+    return np.array([x, 0.0, 0.0]), np.eye(3)
+
+
+def test_pressing_the_grip_does_not_move_the_tool():
+    c = Clutch()
+    goal = c.update(hand(0.4), True, tool_pose())
+    assert np.allclose(goal[0], tool_pose()[0])
+
+
+def test_released_grip_holds_and_the_next_press_anchors_again():
+    c = Clutch()
+    c.update(hand(0.0), True, tool_pose())
+    assert c.update(hand(0.3), False, tool_pose()) is None
+    goal = c.update(hand(0.3), True, tool_pose())  # the hand moved while released
+    assert np.allclose(goal[0], tool_pose()[0])
+
+
+def test_dropout_needs_a_new_press():
+    c = Clutch()
+    c.update(hand(0.0), True, tool_pose())
+    assert c.update(None, True, tool_pose()) is None  # headset off, grip still held
+    assert c.update(hand(0.1), True, tool_pose()) is None  # back, but still held
+    assert c.update(hand(0.1), False, tool_pose()) is None  # released
+    assert c.update(hand(0.1), True, tool_pose()) is not None  # pressed again
+
+
+def test_tracking_jump_needs_a_new_press():
+    c = Clutch()
+    c.update(hand(0.0), True, tool_pose())
+    assert c.update(hand(0.0), True, tool_pose(), jumped=True) is None
+    assert c.update(hand(0.0), True, tool_pose()) is None
+    c.update(hand(0.0), False, tool_pose())
+    assert c.update(hand(0.0), True, tool_pose()) is not None
+
+
+# ---------------------------------------------------------------- teleoperator
+
+
+class FakeRws:
+    def __init__(self, gripper=0):
+        self.gripper = gripper
+
+    def joint_limits_deg(self):
+        return [(-180.0, 180.0), (-180.0, 180.0), (-225.0, 85.0),
+                (-180.0, 180.0), (-180.0, 180.0), (-270.0, 270.0)]
+
+    def joint_positions_deg(self):
+        return list(START)
+
+    def get_signal(self, name):
+        return self.gripper
+
+
+def make_vr(**kw):
+    kw.setdefault("tool_mm", TOOL_MM)
+    t = GoFaVR(GoFaVRConfig(**kw))
+    t._rws = FakeRws()
+    t.limits = t._rws.joint_limits_deg()
+    return t
+
+
+def run(t, messages, t0=100.0, hz=30.0):
+    """Feed one message just before each control step, as the headset would."""
+    now = t0
+    action = None
+    for m in messages:
+        t.feed(m, now=now - 0.005)
+        action = t.get_action(now=now)
+        now += 1.0 / hz
+    return action, now
+
+
+def tool_mm(t):
+    return np.array(t.tool_position_mm())
+
+
+def test_tool_follows_the_hand_at_the_speed_limit():
+    t = make_vr(max_speed_mm_s=150.0)
+    run(t, [msg(z=0.0)])  # first action: start pose, grip pressed, anchored
+    start = tool_mm(t)
+    now = 100.0 + 1 / 30
+    for i in range(1, 6):  # the hand moves 10 cm forward in 2 cm steps, about 10 ms apart
+        t.feed(msg(z=-0.02 * i), now=now - 0.05 + 0.01 * i)
+    t.get_action(now=now)
+    moved = tool_mm(t) - start
+    assert moved[0] == pytest.approx(5.0, abs=0.05)  # 150 mm/s for 1/30 s
+    assert abs(moved[1]) < 0.05 and abs(moved[2]) < 0.05
+
+
+def test_tool_reaches_the_hand_and_keeps_its_orientation():
+    t = make_vr()
+    R0 = fk(START, np.array(TOOL_MM) / 1000)[1]
+    run(t, [msg(z=0.0)] + [msg(z=-0.03)] * 30)  # 3 cm forward, 1 s to get there
+    p, R = fk(t.target, np.array(TOOL_MM) / 1000)
+    assert p * 1000 - fk(START, np.array(TOOL_MM) / 1000)[0] * 1000 == pytest.approx(
+        [30.0, 0.0, 0.0], abs=0.1)
+    assert rotation_angle(R @ R0.T) < 1e-3
+
+
+def test_tool_turns_with_the_hand_within_the_rotation_limit():
+    t = make_vr(max_rot_deg_s=45.0)
+    R0 = fk(START, np.array(TOOL_MM) / 1000)[1]
+    run(t, [msg()] + [msg(orientation=webxr_quat_about_y(10.0))] * 30)
+    R = fk(t.target, np.array(TOOL_MM) / 1000)[1]
+    assert np.allclose(R, rot_z(10.0) @ R0, atol=1e-3)
+
+
+def test_no_grip_no_motion():
+    t = make_vr()
+    run(t, [msg(z=0.0, move=False), msg(z=-0.10, move=False)])
+    assert t.target == START
+
+
+def test_a_tracking_jump_holds_the_tool():
+    t = make_vr()
+    run(t, [msg(z=0.0)])
+    run(t, [msg(z=-0.10)], t0=100.0 + 1 / 30)  # 10 cm between two messages
+    assert np.allclose(t.target, START)
+    assert t.clutch.blocked
+
+
+def test_old_messages_hold_the_tool():
+    t = make_vr()
+    run(t, [msg(z=0.0)])
+    t.feed(msg(z=-0.10), now=100.0)
+    t.get_action(now=100.5)  # the last message is 0.5 s old
+    assert np.allclose(t.target, START)
+
+
+def test_trigger_toggles_the_gripper():
+    t = make_vr(gripper_signal="ZG_DO1")
+    a, now = run(t, [msg(gripper="open", move=False)])
+    assert a["gripper.pos"] == 0.0
+    a, now = run(t, [msg(gripper="close", move=False)], t0=now)
+    assert a["gripper.pos"] == 1.0
+    a, now = run(t, [msg(gripper="close", move=False)], t0=now)
+    assert a["gripper.pos"] == 1.0
+    a, _ = run(t, [msg(gripper="open", move=False)], t0=now)
+    assert a["gripper.pos"] == 0.0
+
+
+def test_a_drives_home_and_the_grip_stops_it():
+    t = make_vr(home_deg=[119.6, 1.2, 68.0, 0.0, 20.8, 120.1], home_speed_deg_s=30.0)
+    _, now = run(t, [msg(move=False)])
+    _, now = run(t, [msg(move=False, a=True)], t0=now)
+    assert t.homing
+    assert t.target[5] == pytest.approx(123.1 - 1.0)  # 30 deg/s for 1/30 s
+    run(t, [msg(move=True)], t0=now)
+    assert not t.homing
+
+
+def test_features_match_the_robot():
+    from lerobot_robot_abb import GoFa, GoFaConfig
+
+    assert GoFaVR(GoFaVRConfig()).action_features == GoFa(GoFaConfig()).action_features
+    with_gripper = GoFaVR(GoFaVRConfig(gripper_signal="ZG_DO1")).action_features
+    assert "gripper.pos" in with_gripper
+
+
+def test_lerobot_discovers_gofa_vr():
+    from lerobot.teleoperators import TeleoperatorConfig
+    from lerobot.teleoperators.utils import make_teleoperator_from_config
+    from lerobot.utils.import_utils import register_third_party_plugins
+
+    register_third_party_plugins()
+    teleop = make_teleoperator_from_config(TeleoperatorConfig.get_choice_class("gofa_vr")())
+    assert type(teleop).__name__ == "GoFaVR"

@@ -37,6 +37,7 @@ realsense = ["lerobot[intelrealsense]"]
 viz = ["lerobot[viz]"]
 sim = ["mss>=9.0"]  # screen camera, for recording against RobotStudio
 train = ["lerobot[training]"]  # lerobot-train
+vr = ["teleop>=0.1.5"]  # Meta Quest teleoperation over WebXR (gofa_vr)
 
 [project.urls]
 Homepage = "https://github.com/albsve2/lerobot-abb"

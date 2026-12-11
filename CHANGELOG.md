@@ -7,6 +7,21 @@ change settings or behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- `gofa_vr` teleoperator (preview): a Meta Quest's right controller steers the tool,
+  in position and rotation, while the grip is held. WebXR in the Quest browser through
+  the `teleop` package, so nothing is installed on the headset. Speed and rotation
+  limits, hold on lost messages and tracking jumps, trigger for the gripper, A for home.
+  Install with `pip install "lerobot-robot-abb[vr]"`.
+- `examples/teleop_vr.py`, with `--no-robot` to try the headset without a controller.
+
+### Changed
+
+- The Cartesian step (inverse kinematics and the checks for reach, singularities,
+  joint limits and the workspace box) moved to `lerobot_robot_abb.cartesian`, shared by
+  both teleoperators. The keyboard teleoperator behaves as before.
+
 ## [0.1.1] - 2026-12-11
 
 First version on PyPI. An ACT policy trained on 30 episodes picks a cube and drops it
