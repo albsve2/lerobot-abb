@@ -22,6 +22,12 @@ change settings or behaviour.
   joint limits and the workspace box) moved to `lerobot_robot_abb.cartesian`, shared by
   both teleoperators. The keyboard teleoperator behaves as before.
 
+### Fixed
+
+- `connect()` starts the cameras before EGM. A RealSense start can stall Python for
+  over a second, and the controller then ended the fresh EGM session (CommTimeout 1 s),
+  which needed a RAPID restart. Cameras are released again if EGM does not start.
+
 ## [0.1.1] - 2026-12-11
 
 First version on PyPI. An ACT policy trained on 30 episodes picks a cube and drops it

@@ -130,3 +130,44 @@ def test_no_recovery_without_rws():
     robot.egm.mci_state = "MCI_STOPPED"
     with pytest.raises(EgmNotRunningError):
         robot.send_action(JOINTS)
+
+
+class FakeCamera:
+    def __init__(self, order):
+        self.order = order
+        self.is_connected = False
+
+    def connect(self):
+        self.order.append("camera")
+        self.is_connected = True
+
+    def disconnect(self):
+        self.order.append("camera off")
+        self.is_connected = False
+
+
+def _connectable(order):
+    robot = make_robot()
+    robot.cameras = {"front": FakeCamera(order)}
+    robot.egm.start = lambda: order.append("egm")
+    robot.rws.joint_limits_deg = lambda: [(-170.0, 170.0)] * 6
+    return robot
+
+
+def test_cameras_connect_before_egm_starts():
+    """A slow camera start must not happen while EGM waits for answers from the PC."""
+    order = []
+    robot = _connectable(order)
+    robot.connect()
+    assert order == ["camera", "egm"]
+    assert robot.is_connected
+
+
+def test_cameras_are_released_if_egm_does_not_start():
+    order = []
+    robot = _connectable(order)
+    robot.egm.mci_state = "MCI_STOPPED"
+    robot.rws.restart_rapid = lambda: None  # RAPID restart refused, EGM stays stopped
+    with pytest.raises(TimeoutError):
+        robot.connect()
+    assert order == ["camera", "egm", "camera off"]

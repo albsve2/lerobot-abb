@@ -110,6 +110,22 @@ class GoFa(Robot):
         return self._connected and all(cam.is_connected for cam in self.cameras.values())
 
     def connect(self, calibrate: bool = True) -> None:
+        # Cameras first: starting a camera can take seconds and stall Python, and EGM
+        # ends its session when the PC does not answer for 1 s (CommTimeout in
+        # LeRobotEGM.mod). Once EGM runs, nothing slow happens before the control loop.
+        for cam in self.cameras.values():
+            cam.connect()
+        try:
+            self._connect_controller()
+        except BaseException:
+            for cam in self.cameras.values():
+                if cam.is_connected:
+                    cam.disconnect()
+            raise
+        self._connected = True
+        self.configure()
+
+    def _connect_controller(self) -> None:
         self.egm.start()
         self._recoveries = 0
         self._start_egm(may_switch_motors_on=self.config.motors_on)
@@ -125,10 +141,6 @@ class GoFa(Robot):
             if self.gripper is not None:
                 self.gripper.command(False)
             self.move_to(self.config.start_deg, self.config.start_speed_deg_s)
-        for cam in self.cameras.values():
-            cam.connect()
-        self._connected = True
-        self.configure()
 
     def move_to(self, joints_deg: list[float], speed_deg_s: float = 20.0,
                 timeout_s: float = 120.0) -> None:
