@@ -368,6 +368,8 @@ simulation is for testing the pipeline and the safety layer.
 | `feedback_timeout_s` | `0.1` | older feedback is treated as lost |
 | `max_recoveries` | `3` | if EGM stops during a run, restart RAPID and carry on, at most this often |
 | `motors_on` | `false` | let `connect()` switch the motors on (never from a safety stop, never mid-run) |
+| `start_deg` | `None` | joint pose to drive to at the end of `connect()`, gripper open, so recording and policies start from the same place |
+| `start_speed_deg_s` | `20` | speed of the joint with the farthest to go on that drive |
 | `log_targets` | `false` | log every action: what was asked for and what was sent |
 | `gripper_close_signal` | `None` | output, 1 closes. `None`: no gripper |
 | `gripper_open_signal` | `None` | output kept opposite to close, if wired |
@@ -382,11 +384,13 @@ simulation is for testing the pipeline and the safety layer.
 | `rws_url` | `https://127.0.0.1:80` | the teleoperator reads joints and limits over RWS |
 | `mode` | `cartesian` | start mode: `cartesian` or `joint` |
 | `linear_speed_mm_s` | `200` | tool speed while a key is held, Cartesian mode |
+| `view_yaw_deg` | `0` | turns W/S and A/D about z to match the operator's view; `180` makes W `-x` and A `-y` |
 | `tool_mm` | `[0, 0, 0]` | steered point in tool0's frame, mm; a 120 mm pointer is `[0, 0, 120]` |
 | `workspace_min_mm`, `workspace_max_mm` | `None` | the robot's workspace box; set both to the same values so the target stops at the limit too |
 | `speed_deg_s` | `15` | joint speed while a key is held |
 | `slow_factor` | `0.2` | speed factor with Shift |
 | `home_deg` | `None` | home pose for `h`; `None`: pose at start |
+| `home_on_start` | `false` | drive to `home_deg` as soon as teleoperation starts (prefer the robot's `start_deg` under `lerobot-record`) |
 | `home_speed_deg_s` | `30` | speed of the joint farthest from home |
 | `gripper_signal` | `None` | gripper output, adds `gripper.pos` and the Space key |
 

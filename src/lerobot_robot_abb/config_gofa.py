@@ -46,6 +46,12 @@ class GoFaConfig(RobotConfig):
     # Let connect() switch the motors on via RWS (stop RAPID, Motors On, start RAPID).
     # Only from "motors off", never from a safety or emergency stop, never during a run.
     motors_on: bool = False
+    # Drive to this pose (joint degrees) at the end of connect(), with the gripper open,
+    # so that recording or a policy always starts from the same place. All joints
+    # arrive together; the joint with the farthest to go moves at start_speed_deg_s.
+    # None: start wherever the robot stands.
+    start_deg: list[float] | None = None
+    start_speed_deg_s: float = 20.0
     # Log every action: what was asked for and what was sent. For finding problems.
     log_targets: bool = False
 

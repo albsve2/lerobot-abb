@@ -192,3 +192,30 @@ def test_joint_jog_respects_the_workspace_too():
     for _ in range(300):
         t.step(1, +1, shift=False, dt=1 / 30)  # joint 2 forward pushes the tool out in x
     assert fk(t.target)[0][0] * 1000 <= x + 20.0 + 1e-6
+
+
+def test_view_yaw_turns_the_keys():
+    from lerobot_teleoperator_gofa_keyboard.gofa_keyboard import key_direction
+
+    assert key_direction({"w"}, False, False) == [1.0, 0.0, 0.0]
+    assert key_direction({"a"}, True, False) == [0.0, 1.0, 1.0]
+    x, y, z = key_direction({"w"}, False, False, view_yaw_deg=180)
+    assert (round(x, 9), round(y, 9), z) == (-1.0, 0.0, 0.0)  # W towards -x
+    x, y, z = key_direction({"d"}, False, True, view_yaw_deg=180)
+    assert (round(x, 9), round(y, 9), z) == (0.0, 1.0, -1.0)  # D towards +y
+    x, y, _ = key_direction({"w"}, False, False, view_yaw_deg=90)
+    assert (round(x, 9), round(y, 9)) == (0.0, 1.0)
+
+
+def test_home_on_start_starts_homing(monkeypatch):
+    from lerobot_teleoperator_gofa_keyboard import GoFaKeyboard, GoFaKeyboardConfig
+
+    start = [10.0, 20.0, 30.0, 0.0, 40.0, 50.0]
+    home = [12.0, 20.0, 30.0, 0.0, 40.0, 50.0]
+    for on, expect in ((True, True), (False, False)):
+        t = GoFaKeyboard(GoFaKeyboardConfig(home_deg=home, home_on_start=on))
+        t._rws = type("R", (), {"joint_positions_deg": lambda self: list(start)})()
+        t.limits = [(-180.0, 180.0)] * 6
+        t.target, t.homing, t._last_time = None, False, None
+        t.get_action()
+        assert t.homing is expect

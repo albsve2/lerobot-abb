@@ -55,6 +55,8 @@ parser.add_argument("--display", action="store_true", help="show cameras and joi
 parser.add_argument("--mode", choices=["cartesian", "joint"], default="cartesian")
 parser.add_argument("--tool", default="0,0,0", help="steered point in tool0, mm: x,y,z")
 parser.add_argument("--speed", type=float, default=200.0, help="tool speed, mm/s")
+parser.add_argument("--view-yaw", type=float, default=0.0,
+                    help="turn W/S and A/D about z, deg: 180 makes W -x and A -y")
 parser.add_argument("--workspace-min", help="workspace box, base frame, mm: x,y,z")
 parser.add_argument("--workspace-max", help="workspace box, base frame, mm: x,y,z")
 parser.add_argument("--home", help="joint angles for H, deg: j1,...,j6 (default: start pose)")
@@ -86,7 +88,8 @@ robot = GoFa(GoFaConfig(rws_url=args.rws, connect_timeout_s=60, cameras=cameras,
                         gripper_closed_signal=args.gripper_feedback, tool_mm=tool, **box))
 teleop = GoFaKeyboard(GoFaKeyboardConfig(
     rws_url=args.rws, gripper_signal=args.gripper, mode=args.mode, tool_mm=tool,
-    linear_speed_mm_s=args.speed, home_deg=floats(args.home), **box))
+    linear_speed_mm_s=args.speed, home_deg=floats(args.home), view_yaw_deg=args.view_yaw,
+    **box))
 if args.display:
     init_visualization("rerun", session_name="teleop_keyboard")
 robot.connect()

@@ -121,10 +121,41 @@ class GoFa(Robot):
                         "Only the controller's own limits protect the robot.")
         if self.gripper is not None:
             self.gripper.connect()
+        if self.config.start_deg is not None:
+            if self.gripper is not None:
+                self.gripper.command(False)
+            self.move_to(self.config.start_deg, self.config.start_speed_deg_s)
         for cam in self.cameras.values():
             cam.connect()
         self._connected = True
         self.configure()
+
+    def move_to(self, joints_deg: list[float], speed_deg_s: float = 20.0,
+                timeout_s: float = 120.0) -> None:
+        """Drive to a joint pose and wait until the robot is there. All joints arrive
+        together. The usual safety layers apply. Raises TimeoutError if not there in
+        timeout_s; the robot then holds where it is."""
+        goal = [float(v) for v in joints_deg]
+        if len(goal) != 6:
+            raise ValueError(f"move_to needs 6 joint angles, got {len(goal)}")
+        fps = 30.0
+        names = [f"{j}.pos" for j in JOINT_NAMES]
+        target = list(self.egm.get_feedback())
+        log.info("Driving to the start pose %s", [round(v, 1) for v in goal])
+        deadline = time.perf_counter() + timeout_s
+        while time.perf_counter() < deadline:
+            diffs = [g - t for g, t in zip(goal, target)]
+            largest = max(abs(d) for d in diffs)
+            step = speed_deg_s / fps
+            target = goal if largest <= step else [
+                t + d * step / largest for t, d in zip(target, diffs)]
+            self.send_action(dict(zip(names, target)))
+            actual = self.egm.get_feedback()
+            if target == goal and max(abs(a - g) for a, g in zip(actual, goal)) < 0.1:
+                log.info("At the start pose")
+                return
+            time.sleep(1 / fps)
+        raise TimeoutError(f"Did not reach the start pose in {timeout_s:.0f} s")
 
     @property
     def is_calibrated(self) -> bool:

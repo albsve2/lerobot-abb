@@ -36,6 +36,7 @@ focus. Do not type in other windows while the robot is connected.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from typing import Any
@@ -53,6 +54,23 @@ log = logging.getLogger(__name__)
 
 # Keys that move the tool in Cartesian mode: key -> (axis, sign).
 CARTESIAN_KEYS = {"w": (0, +1), "s": (0, -1), "a": (1, +1), "d": (1, -1)}
+
+
+def key_direction(held, up: bool, down: bool, view_yaw_deg: float = 0.0) -> list[float]:
+    """Base-frame direction for the held W/A/S/D keys and Up/Down.
+
+    With view_yaw_deg 0, W is +x and A is +y. The angle turns W/S and A/D together
+    about z, so the keys can match how the operator sees the table: 180 turns W into
+    -x and A into -y."""
+    x = y = 0.0
+    for k in held:
+        axis, sign = CARTESIAN_KEYS[k]
+        if axis == 0:
+            x += sign
+        else:
+            y += sign
+    c, s = math.cos(math.radians(view_yaw_deg)), math.sin(math.radians(view_yaw_deg))
+    return [c * x - s * y, s * x + c * y, float(int(up) - int(down))]
 MAX_JOINT_STEP_DEG = 3.0  # per call; more means the arm is near a singularity
 
 
@@ -181,6 +199,10 @@ class GoFaKeyboard(Teleoperator):
             self.target = self._rws.joint_positions_deg()
             log.info("Teleop starts at %s", [round(v, 2) for v in self.target])
             self.home = list(self.config.home_deg or self.target)
+            if self.config.home_on_start and self.config.home_deg is not None:
+                log.info("Driving home")
+                with self._lock:
+                    self.homing = True
             if self.config.gripper_signal is not None:
                 self.gripper_closed = self._rws.get_signal(self.config.gripper_signal) == 1
         now = time.perf_counter()
@@ -190,10 +212,7 @@ class GoFaKeyboard(Teleoperator):
         with self._lock:
             direction = int(self._up) - int(self._down)
             joint, shift, homing, mode = self.selected, self._shift, self.homing, self.mode
-            xyz = [0, 0, direction]
-            for k in self._held:
-                axis, sign = CARTESIAN_KEYS[k]
-                xyz[axis] += sign
+            xyz = key_direction(self._held, self._up, self._down, self.config.view_yaw_deg)
         if homing:
             self._orientation = None  # the home pose has its own orientation
             if self.step_home(dt):
@@ -254,8 +273,8 @@ class GoFaKeyboard(Teleoperator):
             return None
         return list(fk(self.target, self._tool_m)[0] * 1000.0)
 
-    def step_cartesian(self, xyz: list[int], shift: bool, dt: float) -> bool:
-        """Move the tool along xyz (each -1, 0 or +1) for dt seconds, keeping its
+    def step_cartesian(self, xyz: list[float], shift: bool, dt: float) -> bool:
+        """Move the tool along the direction xyz (base frame) for dt seconds, keeping its
         orientation. Separate for testing. False if the step was refused."""
         tool = self._tool_m
         p, R = fk(self.target, tool)

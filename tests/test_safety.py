@@ -129,3 +129,43 @@ def test_robot_outside_the_box_may_move_back_in():
     back = [10.0, 5.0, 40.0, 0.0, 35.0, 35.0]
     robot.send_action({f"j{i + 1}.pos": v for i, v in enumerate(back)})
     assert robot._outside_workspace_mm(robot._last_target) < before
+
+
+class FollowingEgm(FakeEgm):
+    """The robot is instantly where it was last told to be."""
+
+    def __init__(self):
+        super().__init__()
+        self.pose = [0.0] * 6
+
+    def get_feedback(self):
+        return list(self.pose)
+
+    def set_target(self, joints):
+        self.target = joints
+        self.pose = list(joints)
+
+
+def test_move_to_arrives_together(monkeypatch):
+    monkeypatch.setattr("lerobot_robot_abb.gofa.time.sleep", lambda s: None)
+    robot = GoFa(GoFaConfig(max_joint_accel_deg_s2=0.0))
+    robot.egm = FollowingEgm()
+    goal = [10.0, -4.0, 2.0, 0.0, 6.0, 8.0]
+    seen = []
+    send = robot.send_action
+    monkeypatch.setattr(robot, "send_action",
+                        lambda a: seen.append([a[f"j{i}.pos"] for i in range(1, 7)]) or send(a))
+    robot.move_to(goal, speed_deg_s=30.0)
+    assert robot.egm.pose == goal
+    halfway = seen[len(seen) // 2]
+    # All joints at the same fraction of their way: they arrive together.
+    fractions = [h / g for h, g in zip(halfway, goal) if g]
+    assert max(fractions) - min(fractions) < 1e-9
+    assert len(seen) == 10  # 10 deg at 30 deg/s and 30 Hz: 10 steps
+
+
+def test_move_to_times_out(monkeypatch):
+    monkeypatch.setattr("lerobot_robot_abb.gofa.time.sleep", lambda s: None)
+    robot = make_robot()  # FakeEgm never moves
+    with pytest.raises(TimeoutError):
+        robot.move_to([5.0] * 6, timeout_s=0.05)

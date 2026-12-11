@@ -7,6 +7,19 @@ change settings or behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- `start_deg` on the robot: `connect()` opens the gripper and drives to this joint pose
+  before recording or a policy starts, so every run begins from the same place.
+  `GoFa.move_to()` does the drive (all joints arrive together, safety layers apply).
+- `view_yaw_deg` on the keyboard teleoperator: turns W/S and A/D about z so the keys
+  follow how the operator sees the table.
+- `home_on_start` on the keyboard teleoperator: drive home as if H was pressed.
+- `examples/camera_view.py`: live RealSense view in Rerun for aiming a camera, with a
+  grid in thirds; saves the last frame on exit.
+- Teleop example: `--zimmer` preset for the Zimmer MATCH gripper, `--gripper-open`,
+  `--gripper-init`, `--view-yaw`, and the tool position first in the status line.
+
 ## [0.1.0] - 2026-12-07
 
 First release. Tested against a virtual GoFa 12 in RobotStudio (RobotWare 7.18) and a
