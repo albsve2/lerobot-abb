@@ -7,6 +7,11 @@ change settings or behaviour.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-11
+
+First version on PyPI. An ACT policy trained on 30 episodes picks a cube and drops it
+in a box on a physical GoFa 12.
+
 ### Added
 
 - `start_deg` on the robot: `connect()` opens the gripper and drives to this joint pose
@@ -63,5 +68,6 @@ physical GoFa 12 on OmniCore.
   dataset statistics floor, policy timing.
 - RAPID module `rapid/LeRobotEGM.mod`.
 
-[Unreleased]: https://github.com/albsve2/lerobot-abb/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/albsve2/lerobot-abb/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/albsve2/lerobot-abb/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/albsve2/lerobot-abb/releases/tag/v0.1.0

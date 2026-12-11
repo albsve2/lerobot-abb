@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 # Keep the underscores: LeRobot finds plugins by this exact name (lerobot_robot_...)
 # and imports it as a module. pip install lerobot-robot-abb still works.
 name = "lerobot_robot_abb"
-version = "0.1.0"
+version = "0.1.1"
 description = "ABB robots in Hugging Face LeRobot, over Externally Guided Motion (EGM) and Robot Web Services. First target: GoFa on OmniCore."
 readme = "README.md"
 requires-python = ">=3.12"  # LeRobot 0.7 needs 3.12
