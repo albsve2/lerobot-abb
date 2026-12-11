@@ -1,6 +1,7 @@
 # lerobot-abb
 
 [![Tests](https://github.com/albsve2/lerobot-abb/actions/workflows/tests.yml/badge.svg)](https://github.com/albsve2/lerobot-abb/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/lerobot-robot-abb.svg)](https://pypi.org/project/lerobot-robot-abb/)
 ![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)
 ![Python](https://img.shields.io/badge/Python-3.12%2B-blue.svg)
 ![LeRobot](https://img.shields.io/badge/LeRobot-0.7-yellow.svg)
@@ -441,9 +442,9 @@ is in [docs/RELEASING.md](docs/RELEASING.md).
 - [x] Gripper over controller I/O, RealSense and screen cameras
 - [x] Cartesian teleoperation (move the tool, inverse kinematics), workspace box
 - [x] Pick and place with an ACT policy on a physical GoFa
+- [x] Release on PyPI
 - [ ] Wrist camera for more reliable grasps
 - [ ] VR teleoperation with a Meta Quest controller
-- [ ] Release on PyPI
 
 ## Contributing
 
