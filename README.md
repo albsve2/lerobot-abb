@@ -15,6 +15,14 @@ and over **Robot Web Services (RWS)** for everything else: restarting RAPID, rea
 joint limits and switching I/O signals such as a gripper. First target: **GoFa
 (CRB 15000) on OmniCore**.
 
+<p align="center">
+  <img src="docs/media/gofa_act_pick.gif" width="480"
+       alt="GoFa 12 picks up a green cube and drops it in a box, driven by an ACT policy">
+  <br>
+  <em>A physical GoFa 12 running an ACT policy trained on 30 teleoperated episodes, with one
+  fixed RealSense camera. Shown at 2x speed.</em>
+</p>
+
 ```bash
 lerobot-record \
   --robot.type=gofa --robot.rws_url=https://192.168.125.1 \
