@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from collections import deque
 from functools import cached_property
 from typing import Any
 
@@ -75,6 +76,10 @@ class GoFa(Robot):
         self._last_target: list[float] | None = None
         self._velocity = [0.0] * 6  # deg/s per joint, as sent
         self._last_action_time: float | None = None
+        # time.monotonic() of the oldest camera frame in the last observation, or of the
+        # joint reading without cameras. Read by lerobot_robot_abb.latency.
+        self.frame_time: float | None = None
+        self._delayed: deque[tuple[float, dict[str, Any]]] = deque()
         self._last_nan_warning = float("-inf")
         self._last_workspace_warning = float("-inf")
         self.joint_limits_deg = config.joint_limits_deg
@@ -185,6 +190,7 @@ class GoFa(Robot):
             self.gripper.disconnect()
         for cam in self.cameras.values():
             cam.disconnect()
+        self._delayed.clear()
         self._connected = False
 
     # ---- control ----
@@ -247,9 +253,36 @@ class GoFa(Robot):
         obs = {f"{j}.pos": v for j, v in zip(JOINT_NAMES, joints)}
         if self.gripper is not None:
             obs["gripper.pos"] = self.gripper.state()
+        frame_time = time.monotonic()
         for name, cam in self.cameras.items():
             obs[name] = cam.async_read()
+            frame_time = min(frame_time, self._frame_monotonic(cam))
+        if self.config.observation_delay_ms > 0:
+            return self._delay(frame_time, obs)
+        self.frame_time = frame_time
         return obs
+
+    @staticmethod
+    def _frame_monotonic(cam: Any) -> float:
+        """When the camera delivered its latest frame, in time.monotonic().
+
+        LeRobot's cameras stamp frames with time.perf_counter(), which has another zero
+        on Windows. Cameras without a stamp count as read just now.
+        """
+        stamp = getattr(cam, "latest_timestamp", None)
+        now = time.monotonic()
+        if stamp is None:
+            return now
+        return now - max(0.0, time.perf_counter() - stamp)
+
+    def _delay(self, frame_time: float, obs: dict[str, Any]) -> dict[str, Any]:
+        """Return the newest observation at least observation_delay_ms old."""
+        self._delayed.append((frame_time, obs))
+        cutoff = time.monotonic() - self.config.observation_delay_ms / 1000.0
+        while len(self._delayed) > 1 and self._delayed[1][0] <= cutoff:
+            self._delayed.popleft()
+        self.frame_time, old = self._delayed[0]
+        return old
 
     def _outside_workspace_mm(self, joints_deg: list[float]) -> float:
         """How far the tool point is outside the workspace box, 0 when inside."""

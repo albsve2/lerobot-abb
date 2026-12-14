@@ -378,6 +378,22 @@ a physical GoFa:
   neither, but pauses at every new chunk.
 - With few episodes, an earlier checkpoint can do better than the last one.
 
+### Frame-to-action latency
+
+A policy acts on a camera frame that is already old when its actions reach the robot,
+and with chunks some actions are much older. Run the policy through
+`examples/rollout_latency.py` with the same arguments as `lerobot-rollout` to measure it:
+
+```bash
+python examples/rollout_latency.py --strategy.type=base --policy.path=... --robot.type=gofa ... \
+  --inference.type=rtc
+```
+
+Every 5 s it logs the median, p90 and max age from camera frame to sent action, and at
+the end it writes every action's age to `outputs/latency/`. To see what latency costs,
+add `--robot.observation_delay_ms=200`, which hands the policy observations 200 ms older
+than they are, and compare success with `examples/eval_trials.py`.
+
 ## URDF
 
 `python -m lerobot_robot_abb.urdf --tool 0,0,200 -o gofa12.urdf` writes a URDF of GoFa 12
@@ -437,6 +453,7 @@ simulation is for testing the pipeline and the safety layer.
 | `gripper_closed_signal` | `None` | input, 1 when closed; `"a,b"` any of them, `'!a'` closed when 0; otherwise the command is reported |
 | `gripper_init_signals` | `None` | outputs set once at connect, e.g. `ZG_DO3=1,ZG_DO6=1` |
 | `cameras` | `{}` | any LeRobot cameras |
+| `observation_delay_ms` | `0` | for experiments: hand the policy observations this much older than they are |
 
 `--teleop.type=gofa_keyboard`
 
