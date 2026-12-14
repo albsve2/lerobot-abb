@@ -1,5 +1,7 @@
 # lerobot-abb
 
+![LeRobot for ABB GoFa](docs/media/banner.png)
+
 [![Tests](https://github.com/albsve2/lerobot-abb/actions/workflows/tests.yml/badge.svg)](https://github.com/albsve2/lerobot-abb/actions/workflows/tests.yml)
 [![PyPI](https://img.shields.io/pypi/v/lerobot-robot-abb.svg)](https://pypi.org/project/lerobot-robot-abb/)
 ![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)
