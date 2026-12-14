@@ -48,6 +48,8 @@ def test_frame_for_maps_lerobots_stamp_to_the_frame_time():
 
 
 class Cam:
+    """A camera whose latest frame was stamped age_s ago on a fixed perf_counter clock."""
+
     def __init__(self, age_s):
         self.age_s = age_s
 
@@ -56,7 +58,7 @@ class Cam:
 
     @property
     def latest_timestamp(self):
-        return time.perf_counter() - self.age_s
+        return 50.0 - self.age_s
 
 
 def connected_robot(**config):
@@ -65,12 +67,14 @@ def connected_robot(**config):
     return robot
 
 
-def test_frame_time_is_the_oldest_camera_frame():
+def test_frame_time_is_the_oldest_camera_frame(monkeypatch):
+    # Fixed clocks: on Windows time.monotonic() only ticks every 15.6 ms.
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(time, "perf_counter", lambda: 50.0)
     robot = connected_robot()
     robot.cameras = {"front": Cam(0.01), "wrist": Cam(0.05)}
-    before = time.monotonic()
     robot.get_observation()
-    assert before - 0.06 < robot.frame_time < before - 0.04
+    assert robot.frame_time == pytest.approx(99.95)
 
 
 def test_frame_time_without_cameras_is_now():
@@ -86,7 +90,7 @@ def test_observation_delay_hands_out_old_observations():
     first = robot.get_observation()
     robot.egm.feedback = [2.0] * 6
     assert robot.get_observation() is first  # nothing 50 ms old yet but the first
-    time.sleep(0.06)
+    time.sleep(0.1)  # well past 50 ms, also with Windows' coarse clock
     robot.egm.feedback = [3.0] * 6
     late = robot.get_observation()
     assert late["j1.pos"] == 2.0  # the newest one that is at least 50 ms old

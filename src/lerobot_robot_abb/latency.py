@@ -11,7 +11,9 @@ lerobot-rollout, in both inference modes:
 
 The age starts at the oldest camera frame of the observation (``GoFa.frame_time``)
 and so includes waiting for the camera and the policy, but not the time inside the
-camera before the frame reaches the computer (one or two frame periods).
+camera before the frame reaches the computer (one or two frame periods). LeRobot
+times observations with time.monotonic(), which on Windows only ticks every 15.6 ms,
+so each age is good to about 16 ms there.
 
 It works by wrapping three LeRobot 0.7 methods. If they change in a later version,
 ``install`` says which ones it could not find and the rest keeps working.
