@@ -25,6 +25,11 @@ change settings or behaviour.
 - `--wrist SERIAL` in the teleop examples for a second RealSense on the flange.
 - `examples/eval_trials.py` and `lerobot_robot_abb.trials`: record policy trials per
   marked position and print a comparison table.
+- Residual RL for stacking (preview, not run on the robot yet):
+  `lerobot_robot_abb.stacking` (when an attempt succeeds, and its reward),
+  `lerobot_robot_abb.residual` (tool shifts on top of an imitation policy's actions,
+  and a small SAC learner) and `lerobot_robot_abb.stacking_env` (one attempt, step by
+  step, with VR takeovers recorded as corrections).
 - `lerobot_robot_abb.tower` and `examples/tower_height.py`: measure the height of a
   tower of blocks with a RealSense depth camera, from above or from the side, after
   fitting the table plane once on the empty table. The success check and reward for
