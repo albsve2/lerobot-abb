@@ -35,6 +35,7 @@ import logging
 import math
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -124,7 +125,14 @@ class GoFaVR(Teleoperator):
         except ImportError as e:
             raise ImportError("gofa_vr needs the teleop package: "
                               "pip install 'lerobot-robot-abb[vr]'") from e
-        self._server = Teleop(host=self.config.host, port=self.config.port)
+        import teleop
+
+        from lerobot_teleoperator_gofa_vr.frontend import make_frontend
+
+        page = make_frontend(Path(teleop.__file__).parent, self.config.move_button)
+        self._server = Teleop(host=self.config.host, port=self.config.port,
+                              frontend_dir=str(page) if page else None)
+        logging.getLogger("teleop").propagate = False  # it prints its own lines once
         self._server.subscribe(lambda _pose, message: self.feed(message))
         self._thread = threading.Thread(target=self._server.run, daemon=True,
                                         name="gofa_vr-server")

@@ -31,6 +31,9 @@ class GoFaVRConfig(TeleoperatorConfig):
     # Messages older than this count as lost: the tool holds, and the grip must be
     # released and pressed again before it follows.
     stale_timeout_s: float = 0.2
+    # The controller button held to move: "trigger" (index finger) or "grip" (the
+    # side button). The other one opens and closes the gripper.
+    move_button: str = "trigger"
     # A controller that moves further than this between two messages (about 10 ms)
     # has lost and regained tracking: the tool holds until the grip is pressed again.
     jump_mm: float = 50.0

@@ -296,15 +296,18 @@ a controller and only prints where the tool would go.
 
 | Right controller | Action |
 | --- | --- |
-| Grip (hold) | the tool follows the hand, position and rotation; release to stop, press again to carry on from where the hand is |
-| Trigger | open / close the gripper (with `gripper_signal`) |
-| `A` | drive all joints back home; the grip cancels |
+| Trigger (hold) | the tool follows the hand, position and rotation; release to stop, press again to carry on from where the hand is |
+| Grip (side button) | open / close the gripper (with `gripper_signal`) |
+| `A` | drive all joints back home; moving cancels |
 | `B` | episode succeeded: an event for LeRobot's human-in-the-loop training (HIL-SERL) |
 | Thumbstick left / right | scale 0.2 to 1.0, for fine motion |
 
 The tool never moves faster than `max_speed_mm_s` or turns faster than `max_rot_deg_s`.
-It holds when messages stop for 0.2 s or tracking jumps, and then waits for the grip to
-be released and pressed again. Steps are checked like the keyboard's: reach, joint
+It holds when messages stop for 0.2 s or tracking jumps, and then waits for the trigger
+to be released and pressed again. `move_button: grip` (`--move-button grip`) swaps the
+two buttons. The page on the headset is the teleop package's, adjusted so that it finds
+the controllers even when they were on before START, instead of falling back to the
+headset's own pose and an on-screen "Hold to Move" button. Steps are checked like the keyboard's: reach, joint
 limits, singularities and the workspace box.
 
 ## Record a dataset
@@ -498,13 +501,14 @@ simulation is for testing the pipeline and the safety layer.
 | `follow_rotation` | `true` | follow the hand's rotation; `false` keeps the tool's orientation |
 | `max_speed_mm_s` | `150` | highest tool speed |
 | `max_rot_deg_s` | `45` | highest tool rotation speed |
-| `stale_timeout_s` | `0.2` | older messages count as lost: hold until the grip is pressed again |
+| `stale_timeout_s` | `0.2` | older messages count as lost: hold until the move button is pressed again |
+| `move_button` | `trigger` | button held to move, `trigger` or `grip`; the other one toggles the gripper |
 | `jump_mm`, `jump_deg` | `50`, `35` | larger moves between two messages count as a tracking jump |
 | `tool_mm` | `[0, 0, 0]` | steered point in tool0's frame, mm |
 | `workspace_min_mm`, `workspace_max_mm` | `None` | the robot's workspace box |
 | `home_deg` | `None` | home pose for `A`; `None`: pose at start |
 | `home_speed_deg_s`, `home_on_start` | `30`, `false` | as for `gofa_keyboard` |
-| `gripper_signal` | `None` | gripper output, adds `gripper.pos` and the trigger |
+| `gripper_signal` | `None` | gripper output, adds `gripper.pos` and the gripper button |
 
 Camera `type: screen`
 

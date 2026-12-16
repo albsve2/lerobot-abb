@@ -53,6 +53,8 @@ parser.add_argument("--wrist", help="serial number of a second RealSense on the 
 parser.add_argument("--tool", default="0,0,0", help="steered point in tool0, mm: x,y,z")
 parser.add_argument("--speed", type=float, default=150.0, help="highest tool speed, mm/s")
 parser.add_argument("--rot-speed", type=float, default=45.0, help="highest tool turn, deg/s")
+parser.add_argument("--move-button", choices=["trigger", "grip"], default="trigger",
+                    help="button held to move; the other one opens and closes the gripper")
 parser.add_argument("--position-only", action="store_true",
                     help="keep the tool's orientation, follow only the hand's position")
 parser.add_argument("--view-yaw", type=float, default=0.0,
@@ -80,7 +82,7 @@ teleop = GoFaVR(GoFaVRConfig(
     rws_url=args.rws, port=args.port, gripper_signal=args.gripper, tool_mm=tool,
     max_speed_mm_s=args.speed, max_rot_deg_s=args.rot_speed,
     follow_rotation=not args.position_only, home_deg=floats(args.home),
-    view_yaw_deg=args.view_yaw, **box))
+    view_yaw_deg=args.view_yaw, move_button=args.move_button, **box))
 
 robot = None
 if args.no_robot:

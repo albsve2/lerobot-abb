@@ -30,6 +30,11 @@ change settings or behaviour.
   `lerobot_robot_abb.residual` (tool shifts on top of an imitation policy's actions,
   and a small SAC learner) and `lerobot_robot_abb.stacking_env` (one attempt, step by
   step, with VR takeovers recorded as corrections).
+- `gofa_vr`: hold the trigger to move and press the grip to open or close the gripper
+  (`move_button`, `--move-button grip` for the old way). The headset page finds the
+  controllers on every frame, so it no longer falls back to the headset's pose and an
+  on-screen button when the controllers were on before START. The teleop package's log
+  lines print once.
 - `lerobot_robot_abb.tower` and `examples/tower_height.py`: measure the height of a
   tower of blocks with a RealSense depth camera, from above or from the side, after
   fitting the table plane once on the empty table. The success check and reward for
