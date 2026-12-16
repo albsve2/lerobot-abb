@@ -300,3 +300,44 @@ def test_teleop_events_for_hil_serl():
     assert not ev[TeleopEvents.IS_INTERVENTION]
     assert not t.get_teleop_events(now=100.04)[TeleopEvents.SUCCESS]  # once per press
     assert not t.get_teleop_events(now=101.0)[TeleopEvents.IS_INTERVENTION]  # stale
+
+
+def stick(x, move=False):
+    m = msg(move=move)
+    m["leftStickX"] = x
+    return m
+
+
+def test_left_stick_turns_joint_6_only():
+    t = make_vr(stick_turn_deg_s=45.0, follow_rotation=False)
+    run(t, [stick(0.0)])
+    before = list(t.target)
+    run(t, [stick(1.0)] * 30, t0=101.0)  # one second at full turn
+    turned = [a - b for a, b in zip(t.target, before)]
+    assert turned[5] == pytest.approx(45.0, abs=2.0)
+    assert max(abs(v) for v in turned[:5]) < 0.5
+    assert tool_mm(t) == pytest.approx(np.array(fk(before, np.array(TOOL_MM) / 1000)[0]) * 1000,
+                                       abs=0.5)
+
+
+def test_resting_stick_does_nothing_and_turn_survives_moving():
+    t = make_vr(stick_turn_deg_s=45.0, follow_rotation=False)
+    run(t, [stick(0.0)])
+    before = list(t.target)
+    run(t, [stick(0.1)] * 15, t0=101.0)  # inside the dead zone
+    assert t.target == pytest.approx(before)
+    # hold the trigger and turn: the turn is kept although rotation is not followed
+    run(t, [stick(1.0, move=True)] * 15, t0=102.0)
+    assert t.target[5] - before[5] == pytest.approx(22.5, abs=2.0)
+
+
+def test_page_sends_the_left_stick():
+    teleop = pytest.importorskip("teleop")
+    from pathlib import Path
+
+    from lerobot_teleoperator_gofa_vr.frontend import patch_page
+
+    html = patch_page((Path(teleop.__file__).parent / "index.html").read_text("utf-8"))
+    assert "inputSource.handedness === 'left'" in html
+    assert "leftStickX: teleopJoystick.leftStickX || 0," in html
+    assert "gamepad.axes.length > 2 ? gamepad.axes[2]" in html

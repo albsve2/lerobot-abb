@@ -30,6 +30,9 @@ change settings or behaviour.
   `lerobot_robot_abb.residual` (tool shifts on top of an imitation policy's actions,
   and a small SAC learner) and `lerobot_robot_abb.stacking_env` (one attempt, step by
   step, with VR takeovers recorded as corrections).
+- `gofa_vr`: the left thumbstick turns the gripper about its own axis (joint 6), also
+  with `follow_rotation` off (`stick_turn_deg_s`, `--turn-speed`). The right thumbstick's
+  scale now works on a Quest, whose stick is on axes 2 and 3.
 - `gofa_vr`: hold the trigger to move and press the grip to open or close the gripper
   (`move_button`, `--move-button grip` for the old way). The headset page finds the
   controllers on every frame, so it no longer falls back to the headset's pose and an

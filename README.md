@@ -298,6 +298,7 @@ a controller and only prints where the tool would go.
 | --- | --- |
 | Trigger (hold) | the tool follows the hand, position and rotation; release to stop, press again to carry on from where the hand is |
 | Grip (side button) | open / close the gripper (with `gripper_signal`) |
+| Left thumbstick left / right | turn the gripper about its own axis (joint 6), up to `stick_turn_deg_s` |
 | `A` | drive all joints back home; moving cancels |
 | `B` | episode succeeded: an event for LeRobot's human-in-the-loop training (HIL-SERL) |
 | Thumbstick left / right | scale 0.2 to 1.0, for fine motion |
@@ -502,6 +503,7 @@ simulation is for testing the pipeline and the safety layer.
 | `max_speed_mm_s` | `150` | highest tool speed |
 | `max_rot_deg_s` | `45` | highest tool rotation speed |
 | `stale_timeout_s` | `0.2` | older messages count as lost: hold until the move button is pressed again |
+| `stick_turn_deg_s` | `45` | left thumbstick: highest turn of the gripper about its axis; `0` turns it off |
 | `move_button` | `trigger` | button held to move, `trigger` or `grip`; the other one toggles the gripper |
 | `jump_mm`, `jump_deg` | `50`, `35` | larger moves between two messages count as a tracking jump |
 | `tool_mm` | `[0, 0, 0]` | steered point in tool0's frame, mm |

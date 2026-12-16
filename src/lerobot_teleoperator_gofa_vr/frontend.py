@@ -9,6 +9,11 @@ The teleop package (0.1.5) serves a WebXR page that has two problems on a Quest:
   button.
 - The grip button (side, middle finger) moves and the trigger toggles the
   gripper. Holding the trigger to move feels more natural to most people.
+- The left controller is not read at all, and the right thumbstick is read from
+  axis 0, which on a Quest is an unused touchpad axis (the stick is axes 2 and 3).
+
+Here the left thumbstick's left/right is sent as leftStickX, for turning the
+gripper, and the right stick's scale works.
 
 This module copies the page to a folder of its own, looks for the controllers on
 every frame, and can swap the two buttons. If the page has changed so that the
@@ -35,6 +40,17 @@ _MOVE_OLD = "if (gamepad.buttons[1] && gamepad.buttons[1].pressed) {"
 _GRIP_OLD = ("if (gamepad.buttons[0] && gamepad.buttons[0].pressed "
              "&& !gamepad.buttons[0].wasPressed) {")
 _GRIP_MEMO_OLD = "gamepad.buttons[0].wasPressed = gamepad.buttons[0].pressed;"
+_RIGHT_OLD = "if (inputSource.gamepad && inputSource.handedness === 'right') {"
+_LEFT_NEW = ("if (inputSource.gamepad && inputSource.handedness === 'left') {\n"
+             "                        const ax = inputSource.gamepad.axes;\n"
+             "                        this.leftStickX = ax.length > 2 ? ax[2] : (ax[0] || 0);\n"
+             "                    }\n"
+             "                    " + _RIGHT_OLD)
+_SCALE_OLD = "const gamepadAxis = gamepad.axes[0];"
+_SCALE_NEW = "const gamepadAxis = gamepad.axes.length > 2 ? gamepad.axes[2] : gamepad.axes[0];"
+_STATE_OLD = "fps: fps,"
+_STATE_NEW = ("fps: fps,\n" + " " * 40
+              + "leftStickX: teleopJoystick.leftStickX || 0,")
 
 
 def patch_page(html: str, move_button: str = "trigger") -> str:
@@ -44,7 +60,8 @@ def patch_page(html: str, move_button: str = "trigger") -> str:
     """
     if move_button not in BUTTONS:
         raise ValueError(f"move_button must be one of {sorted(BUTTONS)}")
-    for part in (_DETECT_OLD, _MOVE_OLD, _GRIP_OLD, _GRIP_MEMO_OLD):
+    for part in (_DETECT_OLD, _MOVE_OLD, _GRIP_OLD, _GRIP_MEMO_OLD, _RIGHT_OLD, _SCALE_OLD,
+                 _STATE_OLD):
         if html.count(part) != 1:
             raise ValueError("the teleop page has changed")
     move = BUTTONS[move_button]
@@ -57,6 +74,9 @@ def patch_page(html: str, move_button: str = "trigger") -> str:
                                    f"&& !gamepad.buttons[{grip}].wasPressed) {{")
     html = html.replace(_GRIP_MEMO_OLD, f"gamepad.buttons[{grip}].wasPressed = "
                                         f"gamepad.buttons[{grip}].pressed;")
+    html = html.replace(_RIGHT_OLD, _LEFT_NEW)
+    html = html.replace(_SCALE_OLD, _SCALE_NEW)
+    html = html.replace(_STATE_OLD, _STATE_NEW)
     return html
 
 

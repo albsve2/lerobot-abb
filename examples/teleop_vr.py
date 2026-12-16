@@ -10,8 +10,9 @@ The same loop lerobot-record runs, without recording, to try the controls first:
 Then put on the headset, open https://<this PC's IP>:4443 in the Quest browser, accept
 the certificate warning and start the session. The PC prints its address at start.
 
-    Grip (middle finger)     hold to move the tool with the hand, release to stop
-    Trigger (index finger)   open / close the gripper
+    Trigger (index finger)   hold to move the tool with the hand, release to stop
+    Grip (middle finger)     open / close the gripper
+    Left thumbstick          turn the gripper about its axis (joint 6)
     A                        home           Thumbstick left / right   scale 0.2 to 1.0
     B                        episode succeeded (HIL-SERL)
     Ctrl+C                   stop
@@ -55,6 +56,8 @@ parser.add_argument("--speed", type=float, default=150.0, help="highest tool spe
 parser.add_argument("--rot-speed", type=float, default=45.0, help="highest tool turn, deg/s")
 parser.add_argument("--move-button", choices=["trigger", "grip"], default="trigger",
                     help="button held to move; the other one opens and closes the gripper")
+parser.add_argument("--turn-speed", type=float, default=45.0,
+                    help="left thumbstick: highest turn of the gripper, deg/s")
 parser.add_argument("--position-only", action="store_true",
                     help="keep the tool's orientation, follow only the hand's position")
 parser.add_argument("--view-yaw", type=float, default=0.0,
@@ -82,7 +85,8 @@ teleop = GoFaVR(GoFaVRConfig(
     rws_url=args.rws, port=args.port, gripper_signal=args.gripper, tool_mm=tool,
     max_speed_mm_s=args.speed, max_rot_deg_s=args.rot_speed,
     follow_rotation=not args.position_only, home_deg=floats(args.home),
-    view_yaw_deg=args.view_yaw, move_button=args.move_button, **box))
+    view_yaw_deg=args.view_yaw, move_button=args.move_button,
+    stick_turn_deg_s=args.turn_speed, **box))
 
 robot = None
 if args.no_robot:
@@ -116,7 +120,7 @@ else:
     robot.connect()
     teleop.connect()
 print(f"Ready. Open https://<this PC's IP>:{args.port} in the Quest browser, "
-      "then hold the grip to move.")
+      f"then hold the {args.move_button} to move.")
 
 dt = 1.0 / args.fps
 next_print = time.perf_counter()

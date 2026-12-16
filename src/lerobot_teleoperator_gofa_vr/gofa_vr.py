@@ -46,7 +46,7 @@ from lerobot_robot_abb.kinematics import fk
 from lerobot_robot_abb.rws import RwsClient
 
 from .config_gofa_vr import GoFaVRConfig
-from .mapping import Clutch, is_jump, limit_step, webxr_to_base
+from .mapping import Clutch, is_jump, limit_step, rot_z, webxr_to_base
 
 JOINT_NAMES = [f"j{i}" for i in range(1, 7)]
 
@@ -199,9 +199,15 @@ class GoFaVR(Teleoperator):
                 log.info("Home")
         else:
             p, R = fk(self.target, self._tool_m)
+            turn = self._stick_turn_deg(message, hand) * dt
+            if turn and self.clutch.anchor is not None:
+                # keep the turn when the hand also moves: turn what the hand is relative to
+                self.clutch.anchor.tool_R = self.clutch.anchor.tool_R @ rot_z(turn)
             scale = min(max(float(message.get("scale", 1.0)), 0.2), 1.0)
             goal = self.clutch.update(hand, grip, (p, R), scale,
                                       self.config.follow_rotation, jumped)
+            if goal is None and turn:
+                goal = (p, R @ rot_z(turn))
             if goal is not None:
                 self.step_toward(goal, dt)
 
@@ -209,6 +215,18 @@ class GoFaVR(Teleoperator):
         if self.config.gripper_signal is not None:
             action["gripper.pos"] = float(self.gripper_closed)
         return action
+
+    def _stick_turn_deg(self, message: dict, hand) -> float:
+        """Turn speed of the gripper about its axis from the left thumbstick, deg/s."""
+        if hand is None or not self.config.stick_turn_deg_s:
+            return 0.0
+        try:
+            x = float(message.get("leftStickX", 0.0))
+        except (TypeError, ValueError):
+            return 0.0
+        if not math.isfinite(x) or abs(x) < 0.2:  # dead zone: a resting stick drifts
+            return 0.0
+        return max(-1.0, min(1.0, x)) * self.config.stick_turn_deg_s
 
     def _buttons(self, message: dict, grip: bool) -> None:
         """A starts homing on its press, the grip stops it. The web page toggles its

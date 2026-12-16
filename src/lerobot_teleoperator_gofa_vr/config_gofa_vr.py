@@ -34,6 +34,9 @@ class GoFaVRConfig(TeleoperatorConfig):
     # The controller button held to move: "trigger" (index finger) or "grip" (the
     # side button). The other one opens and closes the gripper.
     move_button: str = "trigger"
+    # The left thumbstick turns the gripper about its own axis (joint 6) up to this
+    # fast, also with follow_rotation off. 0 turns it off.
+    stick_turn_deg_s: float = 45.0
     # A controller that moves further than this between two messages (about 10 ms)
     # has lost and regained tracking: the tool holds until the grip is pressed again.
     jump_mm: float = 50.0
