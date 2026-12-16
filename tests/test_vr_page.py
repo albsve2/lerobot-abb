@@ -49,6 +49,8 @@ def test_status_route_serves_the_lines(monkeypatch):
     monkeypatch.setattr("teleop.Teleop.run", lambda self: None)  # no real server
     t._start_server()
     client = TestClient(t._server._Teleop__app)
-    assert client.get("/status").json()["lines"][0].startswith("LINEAR")
+    status = client.get("/status").json()
+    assert status["lines"][0].startswith("LINEAR")
+    assert status["help"][0] == "Controls"
     page = client.get("/").text
-    assert "drawStatusPanel" in page and "leftStickX" in page
+    assert "drawStatusPanel" in page and "leftStickX" in page and "helpOpen" in page

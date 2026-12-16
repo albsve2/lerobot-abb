@@ -299,6 +299,7 @@ a controller and only prints where the tool would go.
 | Trigger (hold) | the tool follows the hand, position and rotation; release to stop, press again to carry on from where the hand is |
 | Grip (side button) | open / close the gripper (with `gripper_signal`) |
 | Left thumbstick click | drive all joints back home; moving cancels |
+| Left trigger | open / close a help page in the headset listing every control |
 | Left grip (side button) | episode succeeded: an event for LeRobot's human-in-the-loop training (HIL-SERL) |
 | Left thumbstick left / right | turn the gripper about its own axis (joint 6), up to `stick_turn_deg_s`; in joint mode, turn the chosen joint |
 | `X` | switch between linear mode (the tool follows the hand) and joint mode |

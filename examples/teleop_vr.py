@@ -19,6 +19,7 @@ the certificate warning and start the session. The PC prints its address at star
     B / A (hold)             move up / down
     Left thumbstick click    home
     Left grip                episode succeeded (HIL-SERL)
+    Left trigger             help page in the headset
     Ctrl+C                   stop
 
 --no-robot needs neither a controller nor RWS: it starts from the lab's start pose and

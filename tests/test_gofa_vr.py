@@ -391,7 +391,10 @@ def test_status_lines_show_mode_gripper_and_buttons():
     lines = t.status_lines()
     assert lines[0].startswith("LINEAR")
     assert lines[1] == "gripper open"
-    assert lines[-1].startswith("B up")
+    assert lines[-1].startswith("Left trigger: help")
+    help_text = "\n".join(t.help_lines())
+    for word in ("B / A", "Thumbstick", "joint mode", "help", "drive home"):
+        assert word in help_text
 
 
 def sticks(rx=0.0, ry=0.0, up=False, down=False, move=False):

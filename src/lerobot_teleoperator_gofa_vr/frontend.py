@@ -53,6 +53,9 @@ _LEFT_NEW = ("if (inputSource.gamepad && inputSource.handedness === 'left') {\n"
              "                        this.leftY = !!(lb[5] && lb[5].pressed);\n"
              "                        this.leftGrip = !!(lb[1] && lb[1].pressed);\n"
              "                        this.leftStickClick = !!(lb[3] && lb[3].pressed);\n"
+             "                        const lt = !!(lb[0] && lb[0].pressed);\n"
+             "                        if (lt && !this.leftTriggerWas) { this.helpOpen = !this.helpOpen; }\n"
+             "                        this.leftTriggerWas = lt;\n"
              "                    }\n"
              "                    " + _RIGHT_OLD)
 _SCALE_OLD = "const gamepadAxis = gamepad.axes[0];"
@@ -75,10 +78,13 @@ _FRAME_END_NEW = (" " * 28 + "drawStatusPanel(session, frame, xrReferenceSpace, 
 _FUNCS_OLD = "        let isVRDevice = false;\n"
 _PANEL_JS = r"""
         // Status panel above the left controller, from the PC's /status.
-        const statusPanel = { lines: ['waiting for the PC'], dirty: true };
+        // The left trigger opens and closes a help page with every control.
+        const statusPanel = { lines: ['waiting for the PC'], help: ['waiting for the PC'],
+                              dirty: true, shownHelp: false };
         setInterval(() => {
             fetch('/status').then(r => r.json()).then(s => {
-                statusPanel.lines = s.lines; statusPanel.dirty = true;
+                statusPanel.lines = s.lines; statusPanel.help = s.help || statusPanel.help;
+                statusPanel.dirty = true;
             }).catch(() => {});
         }, 250);
         function panelVec(a) { const n = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / n, a[1] / n, a[2] / n]; }
@@ -109,19 +115,39 @@ _PANEL_JS = r"""
             Object.assign(statusPanel, { prog, buf, tex, canvas });
         }
         function paintPanel(gl) {
-            const c = statusPanel.canvas.getContext('2d');
-            c.clearRect(0, 0, 512, 256);
-            c.fillStyle = 'rgba(20, 20, 24, 0.85)';
-            c.fillRect(0, 0, 512, 256);
+            const help = !!(typeof teleopJoystick !== 'undefined' && teleopJoystick.helpOpen);
+            const lines = help ? statusPanel.help : statusPanel.lines;
+            const canvas = statusPanel.canvas;
+            canvas.height = help ? 512 : 256;
+            const c = canvas.getContext('2d');
+            c.clearRect(0, 0, 512, canvas.height);
+            c.fillStyle = 'rgba(20, 20, 24, 0.88)';
+            c.fillRect(0, 0, 512, canvas.height);
             c.textBaseline = 'top';
-            statusPanel.lines.forEach((line, i) => {
-                c.fillStyle = i === 0 ? '#ffd24a' : (line.startsWith('stop') ? '#ff7a6b' : '#ffffff');
-                c.font = (i === 0 ? 'bold 40px' : (i === statusPanel.lines.length - 1 ? '24px' : '32px')) + ' sans-serif';
-                c.fillText(line, 20, 16 + i * 56);
+            lines.forEach((line, i) => {
+                if (help) {
+                    c.fillStyle = i === 0 ? '#ffd24a' : (line.endsWith(':') ? '#8fd3ff' : '#ffffff');
+                    c.font = (i === 0 ? 'bold 30px' : '21px') + ' sans-serif';
+                    const y = 10 + i * 27;
+                    if (line.startsWith('  ')) {  // "  key   what it does": two columns
+                        const parts = line.trim().split(/\s{2,}/);
+                        c.fillStyle = '#ffd24a';
+                        c.fillText(parts[0], 28, y);
+                        c.fillStyle = '#ffffff';
+                        c.fillText(parts.slice(1).join(' '), 200, y);
+                    } else {
+                        c.fillText(line, 16, y);
+                    }
+                } else {
+                    c.fillStyle = i === 0 ? '#ffd24a' : (line.startsWith('stop') ? '#ff7a6b' : '#ffffff');
+                    c.font = (i === 0 ? 'bold 40px' : (i === lines.length - 1 ? '24px' : '32px')) + ' sans-serif';
+                    c.fillText(line, 20, 16 + i * 56);
+                }
             });
             gl.bindTexture(gl.TEXTURE_2D, statusPanel.tex);
-            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, statusPanel.canvas);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
             statusPanel.dirty = false;
+            statusPanel.shownHelp = help;
         }
         function drawStatusPanel(session, frame, refSpace, gl) {
             const layer = session.renderState.baseLayer;
@@ -135,12 +161,13 @@ _PANEL_JS = r"""
             const viewer = frame.getViewerPose(refSpace);
             if (!left || !viewer) return;
             if (!statusPanel.prog) initPanel(gl);
-            if (statusPanel.dirty) paintPanel(gl);
+            const helpNow = !!(typeof teleopJoystick !== 'undefined' && teleopJoystick.helpOpen);
+            if (statusPanel.dirty || helpNow !== statusPanel.shownHelp) paintPanel(gl);
             const p = left.transform.position, h = viewer.transform.position;
-            const P = [p.x, p.y + 0.12, p.z];
+            const P = [p.x, p.y + (statusPanel.shownHelp ? 0.18 : 0.12), p.z];
             const z = panelVec([h.x - P[0], h.y - P[1], h.z - P[2]]);
             const x = panelVec(panelCross([0, 1, 0], z)), y = panelCross(z, x);
-            const w = 0.24, hh = 0.12;
+            const w = 0.24, hh = w * statusPanel.canvas.height / statusPanel.canvas.width;
             const M = new Float32Array([x[0] * w, x[1] * w, x[2] * w, 0, y[0] * hh, y[1] * hh, y[2] * hh, 0,
                                         z[0], z[1], z[2], 0, P[0], P[1], P[2], 1]);
             const prog = statusPanel.prog;

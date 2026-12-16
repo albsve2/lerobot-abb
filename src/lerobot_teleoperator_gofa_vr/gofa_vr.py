@@ -141,7 +141,8 @@ class GoFaVR(Teleoperator):
         logging.getLogger("teleop").propagate = False  # it prints its own lines once
         app = getattr(self._server, "_Teleop__app", None)  # the package's FastAPI app
         if app is not None:
-            app.add_api_route("/status", lambda: {"lines": self.status_lines()},
+            app.add_api_route("/status", lambda: {"lines": self.status_lines(),
+                                                  "help": self.help_lines()},
                               methods=["GET"])
         self._server.subscribe(lambda _pose, message: self.feed(message))
         self._thread = threading.Thread(target=self._server.run, daemon=True,
@@ -330,8 +331,31 @@ class GoFaVR(Teleoperator):
         why = self.clutch.reason or self.refused
         lines.append(f"stop: {why}" if why else ("no data" if math.isinf(age) else
                                                   f"{age * 1000:.0f} ms"))
-        lines.append("B up  A down  X mode  L-click home  L-grip done")
+        lines.append("Left trigger: help    L-stick click: home")
         return lines
+
+    def help_lines(self) -> list[str]:
+        """Every control, for the help page in the headset."""
+        move, grip = ("Trigger", "Grip") if self.config.move_button == "trigger" \
+            else ("Grip", "Trigger")
+        return [
+            "Controls",
+            "Right hand, linear mode:",
+            f"  {move} (hold)  tool follows your hand",
+            "  Thumbstick  forward/back, left/right",
+            "  B / A (hold)  up / down",
+            "  Stick click  scale 1 / 0.5 / 0.25",
+            f"  {grip}  open / close gripper",
+            "Left hand:",
+            "  Thumbstick  turn gripper (joint 6)",
+            "  X  linear / joint mode",
+            "  Y  joint mode: next joint",
+            "  Stick click  drive home",
+            "  Grip  episode done (recording)",
+            "  Trigger  open / close this help",
+            "Joint mode: left stick turns the joint.",
+            "After a tracking jump: release, press again.",
+        ]
 
     def _buttons(self, message: dict, grip: bool) -> None:
         """A click on the left stick starts homing, moving stops it. The web page toggles its
