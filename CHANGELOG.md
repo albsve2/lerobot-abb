@@ -25,6 +25,10 @@ change settings or behaviour.
 - `--wrist SERIAL` in the teleop examples for a second RealSense on the flange.
 - `examples/eval_trials.py` and `lerobot_robot_abb.trials`: record policy trials per
   marked position and print a comparison table.
+- `lerobot_robot_abb.tower` and `examples/tower_height.py`: measure the height of a
+  tower of blocks with a RealSense depth camera, from above or from the side, after
+  fitting the table plane once on the empty table. The success check and reward for
+  stacking.
 - `examples/rollout_latency.py` and `lerobot_robot_abb.latency`: runs `lerobot-rollout`
   and measures how old the camera frame is when each action is sent, with both
   `--inference.type=rtc` and `sync`.

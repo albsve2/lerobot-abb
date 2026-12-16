@@ -378,6 +378,22 @@ a physical GoFa:
   neither, but pauses at every new chunk.
 - With few episodes, an earlier checkpoint can do better than the last one.
 
+### Measuring a tower of blocks
+
+`examples/tower_height.py` measures how high a tower of blocks stands, with a RealSense
+depth camera looking from above or from the side. Calibrate once on the empty table,
+then watch the tower:
+
+```bash
+python examples/tower_height.py snapshot <serial>          # image with a pixel grid
+python examples/tower_height.py calibrate <serial> --table x,y,w,h
+python examples/tower_height.py watch <serial> --tower x,y,w,h --block 30
+```
+
+`--table` is a region of the colour image with only table in it, and `--tower` a region
+around where the tower stands. The same measurement, in `lerobot_robot_abb.tower`, is
+meant as the success check and reward for learning to stack.
+
 ### Frame-to-action latency
 
 A policy acts on a camera frame that is already old when its actions reach the robot,
