@@ -37,3 +37,18 @@ def test_a_changed_page_falls_back_to_the_packages_own(tmp_path):
     assert make_frontend(tmp_path, "trigger", target=tmp_path / "out") is None
     with pytest.raises(ValueError):
         patch_page("<html></html>")
+
+
+def test_status_route_serves_the_lines(monkeypatch):
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from lerobot_teleoperator_gofa_vr import GoFaVR, GoFaVRConfig
+
+    t = GoFaVR(GoFaVRConfig())
+    monkeypatch.setattr("teleop.Teleop.run", lambda self: None)  # no real server
+    t._start_server()
+    client = TestClient(t._server._Teleop__app)
+    assert client.get("/status").json()["lines"][0].startswith("LINEAR")
+    page = client.get("/").text
+    assert "drawStatusPanel" in page and "leftStickX" in page

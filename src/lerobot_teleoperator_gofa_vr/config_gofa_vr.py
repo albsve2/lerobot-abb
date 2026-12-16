@@ -37,6 +37,9 @@ class GoFaVRConfig(TeleoperatorConfig):
     # The left thumbstick turns the gripper about its own axis (joint 6) up to this
     # fast, also with follow_rotation off. 0 turns it off.
     stick_turn_deg_s: float = 45.0
+    # Joint mode (X on the left controller switches): Y picks the joint, the left
+    # thumbstick turns it up to this fast.
+    joint_speed_deg_s: float = 20.0
     # A controller that moves further than this between two messages (about 10 ms)
     # has lost and regained tracking: the tool holds until the grip is pressed again.
     jump_mm: float = 50.0

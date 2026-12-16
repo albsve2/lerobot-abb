@@ -41,7 +41,7 @@ from typing import Any
 import numpy as np
 from lerobot.teleoperators import Teleoperator
 from lerobot.teleoperators.utils import TeleopEvents
-from lerobot_robot_abb.cartesian import solve_step
+from lerobot_robot_abb.cartesian import leaves_workspace, solve_step
 from lerobot_robot_abb.kinematics import fk
 from lerobot_robot_abb.rws import RwsClient
 
@@ -81,6 +81,12 @@ class GoFaVR(Teleoperator):
         self.refused: str | None = None  # last refusal, for the status line
         self._server = None
         self._thread: threading.Thread | None = None
+        # "linear": the tool follows the hand. "joint": the left stick turns one joint.
+        self.mode = "linear"
+        self.joint = 5  # index of the joint the stick turns in joint mode (j6)
+        self._x_was = False
+        self._y_was = False
+        self.moving = False
 
     @property
     def action_features(self) -> dict:
@@ -133,6 +139,10 @@ class GoFaVR(Teleoperator):
         self._server = Teleop(host=self.config.host, port=self.config.port,
                               frontend_dir=str(page) if page else None)
         logging.getLogger("teleop").propagate = False  # it prints its own lines once
+        app = getattr(self._server, "_Teleop__app", None)  # the package's FastAPI app
+        if app is not None:
+            app.add_api_route("/status", lambda: {"lines": self.status_lines()},
+                              methods=["GET"])
         self._server.subscribe(lambda _pose, message: self.feed(message))
         self._thread = threading.Thread(target=self._server.run, daemon=True,
                                         name="gofa_vr-server")
@@ -191,12 +201,19 @@ class GoFaVR(Teleoperator):
         message, hand, jumped, _ = self._snapshot(now)
         grip = bool(message.get("move", False)) and hand is not None
         self._buttons(message, grip)
+        self._mode_buttons(message, hand is not None)
+        self.moving = False
 
         if self.homing:
             self.clutch.reset()
             if self.step_home(dt):
                 self.homing = False
                 log.info("Home")
+        elif self.mode == "joint":
+            self.clutch.reset()
+            rate = self._stick(message, hand) * self.config.joint_speed_deg_s
+            if rate:
+                self.moving = self.step_joint(self.joint, rate * dt)
         else:
             p, R = fk(self.target, self._tool_m)
             turn = self._stick_turn_deg(message, hand) * dt
@@ -209,16 +226,18 @@ class GoFaVR(Teleoperator):
             if goal is None and turn:
                 goal = (p, R @ rot_z(turn))
             if goal is not None:
-                self.step_toward(goal, dt)
+                self.moving = self.step_toward(goal, dt) and (grip or bool(turn))
 
         action = {f"{j}.pos": v for j, v in zip(JOINT_NAMES, self.target)}
         if self.config.gripper_signal is not None:
             action["gripper.pos"] = float(self.gripper_closed)
         return action
 
-    def _stick_turn_deg(self, message: dict, hand) -> float:
-        """Turn speed of the gripper about its axis from the left thumbstick, deg/s."""
-        if hand is None or not self.config.stick_turn_deg_s:
+    @staticmethod
+    def _stick(message: dict, hand) -> float:
+        """The left thumbstick's left/right, -1..1, 0 inside the dead zone or without
+        a live headset."""
+        if hand is None:
             return 0.0
         try:
             x = float(message.get("leftStickX", 0.0))
@@ -226,7 +245,66 @@ class GoFaVR(Teleoperator):
             return 0.0
         if not math.isfinite(x) or abs(x) < 0.2:  # dead zone: a resting stick drifts
             return 0.0
-        return max(-1.0, min(1.0, x)) * self.config.stick_turn_deg_s
+        return max(-1.0, min(1.0, x))
+
+    def _stick_turn_deg(self, message: dict, hand) -> float:
+        """Turn speed of the gripper about its axis from the left thumbstick, deg/s."""
+        return self._stick(message, hand) * self.config.stick_turn_deg_s
+
+    def _mode_buttons(self, message: dict, live: bool) -> None:
+        """X switches between linear and joint mode, Y picks the next joint."""
+        x = live and bool(message.get("leftX", False))
+        y = live and bool(message.get("leftY", False))
+        if x and not self._x_was:
+            self.mode = "joint" if self.mode == "linear" else "linear"
+            self.clutch.reset()
+            log.info("Mode: %s", self.mode_text())
+        if y and not self._y_was and self.mode == "joint":
+            self.joint = (self.joint + 1) % 6
+            log.info("Mode: %s", self.mode_text())
+        self._x_was, self._y_was = x, y
+
+    def mode_text(self) -> str:
+        return "linear" if self.mode == "linear" else f"joint j{self.joint + 1}"
+
+    def step_joint(self, index: int, delta_deg: float) -> bool:
+        """Turn one joint by delta_deg, within its limits and the workspace box.
+        False if refused."""
+        new = list(self.target)
+        new[index] += delta_deg
+        why = None
+        if self.limits is not None:
+            lo, hi = self.limits[index]
+            m = self.config.joint_limit_margin_deg
+            if not lo + m <= new[index] <= hi - m:
+                why = "a joint limit"
+        if why is None and leaves_workspace(new, self.target, self._tool_m,
+                                            self.config.workspace_min_mm,
+                                            self.config.workspace_max_mm):
+            why = "the workspace limit"
+        self.refused = why
+        if why is not None:
+            return False
+        self.target = new
+        return True
+
+    def status_lines(self) -> list[str]:
+        """What the headset shows: mode, motion, gripper, why it holds, the buttons."""
+        age = self.message_age()
+        if self.homing:
+            state = "HOME"
+        elif self.moving:
+            state = "MOVE"
+        else:
+            state = "hold"
+        lines = [f"{self.mode_text().upper()}   {state}"]
+        if self.gripper_closed is not None:
+            lines.append("gripper " + ("CLOSED" if self.gripper_closed else "open"))
+        why = self.clutch.reason or self.refused
+        lines.append(f"stop: {why}" if why else ("no data" if math.isinf(age) else
+                                                  f"{age * 1000:.0f} ms"))
+        lines.append("X mode  Y joint  A home  B done")
+        return lines
 
     def _buttons(self, message: dict, grip: bool) -> None:
         """A starts homing on its press, the grip stops it. The web page toggles its

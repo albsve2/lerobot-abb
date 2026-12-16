@@ -298,7 +298,9 @@ a controller and only prints where the tool would go.
 | --- | --- |
 | Trigger (hold) | the tool follows the hand, position and rotation; release to stop, press again to carry on from where the hand is |
 | Grip (side button) | open / close the gripper (with `gripper_signal`) |
-| Left thumbstick left / right | turn the gripper about its own axis (joint 6), up to `stick_turn_deg_s` |
+| Left thumbstick left / right | turn the gripper about its own axis (joint 6), up to `stick_turn_deg_s`; in joint mode, turn the chosen joint |
+| `X` | switch between linear mode (the tool follows the hand) and joint mode |
+| `Y` | joint mode: pick the next joint, j1 to j6 |
 | `A` | drive all joints back home; moving cancels |
 | `B` | episode succeeded: an event for LeRobot's human-in-the-loop training (HIL-SERL) |
 | Thumbstick left / right | scale 0.2 to 1.0, for fine motion |
@@ -308,7 +310,8 @@ It holds when messages stop for 0.2 s or tracking jumps, and then waits for the 
 to be released and pressed again. `move_button: grip` (`--move-button grip`) swaps the
 two buttons. The page on the headset is the teleop package's, adjusted so that it finds
 the controllers even when they were on before START, instead of falling back to the
-headset's own pose and an on-screen "Hold to Move" button. Steps are checked like the keyboard's: reach, joint
+headset's own pose and an on-screen "Hold to Move" button. A panel above the left
+controller shows the mode, whether the robot moves, the gripper and why it holds. Steps are checked like the keyboard's: reach, joint
 limits, singularities and the workspace box.
 
 ## Record a dataset
@@ -504,6 +507,7 @@ simulation is for testing the pipeline and the safety layer.
 | `max_rot_deg_s` | `45` | highest tool rotation speed |
 | `stale_timeout_s` | `0.2` | older messages count as lost: hold until the move button is pressed again |
 | `stick_turn_deg_s` | `45` | left thumbstick: highest turn of the gripper about its axis; `0` turns it off |
+| `joint_speed_deg_s` | `20` | joint mode: highest joint speed with the left thumbstick |
 | `move_button` | `trigger` | button held to move, `trigger` or `grip`; the other one toggles the gripper |
 | `jump_mm`, `jump_deg` | `50`, `35` | larger moves between two messages count as a tracking jump |
 | `tool_mm` | `[0, 0, 0]` | steered point in tool0's frame, mm |

@@ -341,3 +341,54 @@ def test_page_sends_the_left_stick():
     assert "inputSource.handedness === 'left'" in html
     assert "leftStickX: teleopJoystick.leftStickX || 0," in html
     assert "gamepad.axes.length > 2 ? gamepad.axes[2]" in html
+
+
+def buttons(x=False, y=False, stick_x=0.0):
+    m = msg(move=False)
+    m.update(leftX=x, leftY=y, leftStickX=stick_x)
+    return m
+
+
+def test_x_switches_to_joint_mode_and_y_picks_the_joint():
+    t = make_vr()
+    run(t, [buttons()])
+    assert t.mode_text() == "linear"
+    run(t, [buttons(x=True), buttons()], t0=101.0)
+    assert t.mode_text() == "joint j6"
+    run(t, [buttons(y=True), buttons(), buttons(y=True), buttons()], t0=102.0)
+    assert t.mode_text() == "joint j2"
+    run(t, [buttons(x=True)] * 5, t0=103.0)  # held: one switch only
+    assert t.mode == "linear"
+
+
+def test_joint_mode_turns_only_the_chosen_joint():
+    t = make_vr(joint_speed_deg_s=20.0)
+    run(t, [buttons()])
+    run(t, [buttons(x=True), buttons(), buttons(y=True), buttons(), buttons(y=True),
+            buttons()], t0=101.0)  # joint mode, j2
+    before = list(t.target)
+    run(t, [buttons(stick_x=1.0)] * 30, t0=102.0)  # one second
+    turned = [a - b for a, b in zip(t.target, before)]
+    assert turned[1] == pytest.approx(20.0, abs=1.5)
+    assert all(abs(v) < 1e-9 for i, v in enumerate(turned) if i != 1)
+    assert "JOINT J2" in t.status_lines()[0] and "MOVE" in t.status_lines()[0]
+
+
+def test_joint_mode_stops_at_the_joint_limit():
+    t = make_vr(joint_speed_deg_s=20.0)
+    run(t, [buttons()])
+    run(t, [buttons(x=True), buttons()], t0=101.0)  # j6, limits ±270 with 2° margin
+    t.target[5] = 267.5
+    run(t, [buttons(stick_x=1.0)] * 10, t0=102.0)
+    assert t.target[5] <= 268.0
+    assert t.refused == "a joint limit"
+    assert "stop: a joint limit" in t.status_lines()
+
+
+def test_status_lines_show_mode_gripper_and_buttons():
+    t = make_vr(gripper_signal="ZG_DO1")
+    run(t, [msg()])
+    lines = t.status_lines()
+    assert lines[0].startswith("LINEAR")
+    assert lines[1] == "gripper open"
+    assert lines[-1].startswith("X mode")

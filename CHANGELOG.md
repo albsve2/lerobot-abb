@@ -30,6 +30,10 @@ change settings or behaviour.
   `lerobot_robot_abb.residual` (tool shifts on top of an imitation policy's actions,
   and a small SAC learner) and `lerobot_robot_abb.stacking_env` (one attempt, step by
   step, with VR takeovers recorded as corrections).
+- `gofa_vr`: X on the left controller switches between linear and joint mode; in
+  joint mode Y picks the joint and the left thumbstick turns it (`joint_speed_deg_s`).
+  A status panel above the left controller shows the mode, motion, gripper and why
+  the robot holds, served by the PC at `/status`.
 - `gofa_vr`: the left thumbstick turns the gripper about its own axis (joint 6), also
   with `follow_rotation` off (`stick_turn_deg_s`, `--turn-speed`). The right thumbstick's
   scale now works on a Quest, whose stick is on axes 2 and 3.
