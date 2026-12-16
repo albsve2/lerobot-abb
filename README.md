@@ -287,28 +287,31 @@ with `python examples/check_kinematics.py`. Other GoFa sizes need their own geom
 The layout avoids the keys `lerobot-record` listens to (`←`, `→`, `Esc`, `n`, `r`, `q`).
 Keys are read globally, so do not type in other windows while recording.
 
-VR teleoperation with a Meta Quest (`gofa_vr`, preview: not yet tried on a physical
-robot). Install `pip install "lerobot-robot-abb[vr]"`, start
+VR teleoperation with a Meta Quest (`gofa_vr`), tested on a physical GoFa 12. Install
+`pip install "lerobot-robot-abb[vr]"`, start
 `python examples/teleop_vr.py --rws https://127.0.0.1:80`, then open
 `https://<PC's IP>:4443` in the Quest browser and accept the certificate warning. The
 page is served from the PC with WebXR (the [teleop](https://github.com/SpesRobotics/teleop)
 package), so nothing is installed on the headset. The PC and the headset must reach each
-other: the same network, and port 4443 open in the firewall. `--no-robot` runs without
-a controller and only prints where the tool would go.
+other: the same network, and port 4443 open in the firewall. Campus networks often block
+devices from reaching each other; a phone hotspot for both works. `--no-robot` runs
+without a controller and only prints where the tool would go. Stand where you will work
+and face the robot when you press START; `--view-yaw` turns the directions if forward
+for you is not +x for the robot.
 
-| Right controller | Action |
+| Controller | Action |
 | --- | --- |
-| Trigger (hold) | the tool follows the hand, position and rotation; release to stop, press again to carry on from where the hand is |
-| Grip (side button) | open / close the gripper (with `gripper_signal`) |
-| Left thumbstick click | drive all joints back home; moving cancels |
-| Left trigger | open / close a help page in the headset listing every control |
-| Left grip (side button) | episode succeeded: an event for LeRobot's human-in-the-loop training (HIL-SERL) |
+| Right trigger (hold) | the tool follows the hand, position and rotation; release to stop, press again to carry on from where the hand is |
+| Right thumbstick | move the tool forward / back and left / right as you face the table, up to `jog_speed_mm_s` |
+| `B` / `A` (hold) | move the tool up / down |
+| Right thumbstick click | scale 1, 0.5, 0.25 for hand and stick motion, for fine motion |
+| Right grip (side button) | open / close the gripper (with `gripper_signal`) |
 | Left thumbstick left / right | turn the gripper about its own axis (joint 6), up to `stick_turn_deg_s`; in joint mode, turn the chosen joint |
 | `X` | switch between linear mode (the tool follows the hand) and joint mode |
 | `Y` | joint mode: pick the next joint, j1 to j6 |
-| `B` / `A` (hold) | move the tool up / down |
-| Thumbstick | move the tool forward / back and left / right as you face the table, up to `jog_speed_mm_s` |
-| Thumbstick click | scale 1, 0.5, 0.25 for hand and stick motion, for fine motion |
+| Left thumbstick click | drive all joints back home; moving cancels |
+| Left grip (side button) | episode succeeded: an event for LeRobot's human-in-the-loop training (HIL-SERL) |
+| Left trigger | open / close a help page in the headset listing every control |
 
 The tool never moves faster than `max_speed_mm_s` or turns faster than `max_rot_deg_s`.
 It holds when messages stop for 0.2 s or tracking jumps, and then waits for the trigger
@@ -561,8 +564,10 @@ is in [docs/RELEASING.md](docs/RELEASING.md).
 - [x] Cartesian teleoperation (move the tool, inverse kinematics), workspace box
 - [x] Pick and place with an ACT policy on a physical GoFa
 - [x] Release on PyPI
-- [ ] Wrist camera for more reliable grasps
-- [ ] VR teleoperation with a Meta Quest controller
+- [x] VR teleoperation with a Meta Quest, wrist camera
+- [x] Measure a tower of blocks with a depth camera
+- [ ] Stacking blocks with an imitation policy, then residual RL on the robot
+- [ ] Autonomous reset, for practice without a person
 
 ## Contributing
 

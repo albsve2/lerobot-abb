@@ -7,58 +7,57 @@ change settings or behaviour.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Added
 
-- `gofa_vr` teleoperator (preview): a Meta Quest's right controller steers the tool,
-  in position and rotation, while the grip is held. WebXR in the Quest browser through
-  the `teleop` package, so nothing is installed on the headset. Speed and rotation
-  limits, hold on lost messages and tracking jumps, trigger for the gripper, A for home.
-  Install with `pip install "lerobot-robot-abb[vr]"`.
+- `gofa_vr` teleoperator: drive GoFa with a Meta Quest. WebXR in the Quest browser
+  through the `teleop` package, so nothing is installed on the headset. Install with
+  `pip install "lerobot-robot-abb[vr]"`. Tested on a physical GoFa 12.
+  - Right hand, linear mode: hold the trigger and the tool follows the hand; the
+    thumbstick moves it forward, back and sideways as the operator faces the table,
+    B and A held move it up and down (`jog_speed_mm_s`), a click on the stick steps
+    the scale 1, 0.5, 0.25, and the grip opens and closes the gripper
+    (`move_button: grip` swaps trigger and grip).
+  - Left hand: the thumbstick turns the gripper about its own axis, joint 6
+    (`stick_turn_deg_s`); X switches to joint mode, where Y picks the joint and the
+    thumbstick turns it (`joint_speed_deg_s`); a click on the stick drives home; the
+    trigger opens a help page with every control.
+  - A status panel above the left controller shows the mode, whether the robot moves,
+    the gripper and why it holds, served by the PC at `/status`.
+  - Speed and rotation limits, hold on lost messages and tracking jumps, the same
+    reach, singularity, joint limit and workspace checks as the keyboard.
+  - `get_teleop_events()`: the move button held is an intervention and the left grip a
+    successful end of the episode, the events LeRobot's human-in-the-loop training
+    (HIL-SERL) reads.
+  - The headset page is the `teleop` package's, adjusted: it finds the controllers on
+    every frame (it could fall back to the headset's own pose), reads the left
+    controller and the Quest's thumbstick axes, and draws the panel.
 - `examples/teleop_vr.py`, with `--no-robot` to try the headset without a controller.
-- `gofa_vr.get_teleop_events()`: the grip is an intervention and B a successful end of
-  the episode, the events LeRobot's human-in-the-loop training (HIL-SERL) reads.
+- `examples/camera_views.py`: several RealSense cameras side by side, and `--wrist
+  SERIAL` in the teleop examples for a second RealSense on the flange.
+- `lerobot_robot_abb.tower` and `examples/tower_height.py`: measure the height of a
+  tower of blocks with a RealSense depth camera, from above or from the side, after
+  fitting the table plane once on the empty table. On our table: 1.4 mm rms, and towers
+  of one to three blocks counted right.
+- Residual RL for stacking (preview, not run on the robot yet):
+  `lerobot_robot_abb.stacking` (success when the tower is one block higher, the gripper
+  open and clear of it, and the height holds; a sparse reward),
+  `lerobot_robot_abb.residual` (tool shifts on top of an imitation policy's actions, and
+  a small SAC learner) and `lerobot_robot_abb.stacking_env` (one attempt, step by step,
+  with VR takeovers recorded as corrections).
+- `examples/rollout_latency.py` and `lerobot_robot_abb.latency`: runs `lerobot-rollout`
+  and measures how old the camera frame is when each action is sent, with both
+  `--inference.type=rtc` and `sync`. `observation_delay_ms` hands the policy older
+  observations, to measure what latency costs.
 - `python -m lerobot_robot_abb.urdf`: a URDF of GoFa 12 made from the same chain as our
   kinematics, checked against it and against LeRobot's placo-based kinematics.
 - `EgmClient.measured_force` and `utilization_rate`, when the controller sends them,
-  also shown by `examples/egm_status.py`. To find out what a GoFa reports before using
-  them as observations.
-- `--wrist SERIAL` in the teleop examples for a second RealSense on the flange.
+  also shown by `examples/egm_status.py`.
 - `examples/eval_trials.py` and `lerobot_robot_abb.trials`: record policy trials per
   marked position and print a comparison table.
-- Residual RL for stacking (preview, not run on the robot yet):
-  `lerobot_robot_abb.stacking` (when an attempt succeeds, and its reward),
-  `lerobot_robot_abb.residual` (tool shifts on top of an imitation policy's actions,
-  and a small SAC learner) and `lerobot_robot_abb.stacking_env` (one attempt, step by
-  step, with VR takeovers recorded as corrections).
-- `gofa_vr`: the right thumbstick moves the tool forward, back and sideways as the
-  operator faces the table, and B and A held move it up and down (`jog_speed_mm_s`):
-  all linear motion on the right hand. A click on the right stick steps the scale 1,
-  0.5, 0.25. Home moves to a click on the left stick, and the success event (was B)
-  to the left grip.
-- `gofa_vr`: X on the left controller switches between linear and joint mode; in
-  joint mode Y picks the joint and the left thumbstick turns it (`joint_speed_deg_s`).
-  A status panel above the left controller shows the mode, motion, gripper and why
-  the robot holds, served by the PC at `/status`. The left trigger opens and closes a
-  help page there with every control.
-- `gofa_vr`: the left thumbstick turns the gripper about its own axis (joint 6), also
-  with `follow_rotation` off (`stick_turn_deg_s`, `--turn-speed`). The right thumbstick's
-  scale now works on a Quest, whose stick is on axes 2 and 3.
-- `gofa_vr`: hold the trigger to move and press the grip to open or close the gripper
-  (`move_button`, `--move-button grip` for the old way). The headset page finds the
-  controllers on every frame, so it no longer falls back to the headset's pose and an
-  on-screen button when the controllers were on before START. The teleop package's log
-  lines print once.
-- `lerobot_robot_abb.tower` and `examples/tower_height.py`: measure the height of a
-  tower of blocks with a RealSense depth camera, from above or from the side, after
-  fitting the table plane once on the empty table. The success check and reward for
-  stacking.
-- `examples/rollout_latency.py` and `lerobot_robot_abb.latency`: runs `lerobot-rollout`
-  and measures how old the camera frame is when each action is sent, with both
-  `--inference.type=rtc` and `sync`.
-- `observation_delay_ms` setting: hands the policy older observations, to measure what
-  latency costs. `GoFa.frame_time` gives the time of the oldest camera frame.
-- README: two-camera recording, the URDF, and SmolVLA on a physical robot (power mode,
-  RTC settings).
+- README: a banner, VR controls, two-camera recording, tower measurement, latency, the
+  URDF, and SmolVLA on a physical robot (power mode, RTC settings).
 
 ### Changed
 
@@ -133,6 +132,7 @@ physical GoFa 12 on OmniCore.
   dataset statistics floor, policy timing.
 - RAPID module `rapid/LeRobotEGM.mod`.
 
-[Unreleased]: https://github.com/albsve2/lerobot-abb/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/albsve2/lerobot-abb/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/albsve2/lerobot-abb/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/albsve2/lerobot-abb/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/albsve2/lerobot-abb/releases/tag/v0.1.0
