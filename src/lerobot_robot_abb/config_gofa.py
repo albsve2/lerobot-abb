@@ -64,3 +64,7 @@ class GoFaConfig(RobotConfig):
     gripper_init_signals: str | None = None
 
     cameras: dict[str, CameraConfig] = field(default_factory=dict)
+
+    # For experiments: hand the policy observations this much older than they are, to
+    # see what latency costs. 0 is normal. See examples/rollout_latency.py.
+    observation_delay_ms: float = 0.0

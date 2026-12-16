@@ -10,6 +10,8 @@ Columns:
   conv    convergence condition met
   fb j6   measured position of joint 6 (feedBack)
   pl j6   planned position of joint 6 (what the controller is heading for)
+  util    utilizationRate, if the controller sends it
+  force   measuredForce (fx fy fz tx ty tz), if the controller sends it
 """
 
 import argparse
@@ -71,5 +73,8 @@ while time.perf_counter() < end:
             f"conv {msg.mciConvergenceMet!s:5s} "
             f"fb j6 {fb[5]:7.2f}  pl j6 {planned[5] if planned else float('nan'):7.2f}  "
             f"target j6 {target[5]:7.2f}"
+            + (f"  util {msg.utilizationRate:5.1f}" if msg.HasField("utilizationRate") else "")
+            + ("  force " + " ".join(f"{v:7.2f}" for v in msg.measuredForce.force)
+               if msg.HasField("measuredForce") and msg.measuredForce.force else "")
         )
         next_print = now + 1.0

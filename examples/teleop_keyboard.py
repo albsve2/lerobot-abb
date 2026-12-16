@@ -4,6 +4,7 @@ The same loop lerobot-record runs, without recording, to try the controls first:
     python examples/teleop_keyboard.py --rws https://127.0.0.1:80
     python examples/teleop_keyboard.py --gripper doGripperClose --gripper-feedback diGripperClosed
     python examples/teleop_keyboard.py --realsense 233622077350 --display
+    python examples/teleop_keyboard.py --realsense 233622077350 --wrist 263522072377 --display
     python examples/teleop_keyboard.py --screen 100,200,800,600 --display
     python examples/teleop_keyboard.py --tool 0,0,120      # steer a 120 mm pointer's tip
     python examples/teleop_keyboard.py --mode joint        # start in joint mode
@@ -50,6 +51,7 @@ parser.add_argument("--gripper-init", help="outputs set on connect, e.g. ZG_DO3=
 parser.add_argument("--zimmer", action="store_true",
                     help="Zimmer MATCH preset: ZG_DO1 close, ZG_DO0 open, !ZG_DI0, recipe 2")
 parser.add_argument("--realsense", help="serial number, shown by: lerobot-find-cameras realsense")
+parser.add_argument("--wrist", help="serial number of a second RealSense on the flange")
 parser.add_argument("--screen", help="screen region left,top,width,height")
 parser.add_argument("--display", action="store_true", help="show cameras and joints in Rerun")
 parser.add_argument("--mode", choices=["cartesian", "joint"], default="cartesian")
@@ -71,6 +73,8 @@ logging.basicConfig(level=logging.INFO, format="%(message)s", force=True)
 cameras = {}
 if args.realsense:
     cameras["front"] = RealSenseCameraConfig(args.realsense, fps=30, width=640, height=480)
+if args.wrist:
+    cameras["wrist"] = RealSenseCameraConfig(args.wrist, fps=30, width=640, height=480)
 if args.screen:
     region = [int(v) for v in args.screen.split(",")]
     cameras["front"] = ScreenCameraConfig(region=region, fps=30, width=640, height=480)
