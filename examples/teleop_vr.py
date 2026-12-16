@@ -15,7 +15,9 @@ the certificate warning and start the session. The PC prints its address at star
     Left thumbstick          turn the gripper about its axis (joint 6); in joint mode,
                              turn the chosen joint
     X / Y                    switch linear / joint mode; pick the next joint
-    A                        home           Thumbstick left / right   scale 0.2 to 1.0
+    Right thumbstick         move forward / back, left / right    click: scale 1, 0.5, 0.25
+    Left thumbstick up/down  move up / down
+    A                        home
     B                        episode succeeded (HIL-SERL)
     Ctrl+C                   stop
 
@@ -60,6 +62,8 @@ parser.add_argument("--move-button", choices=["trigger", "grip"], default="trigg
                     help="button held to move; the other one opens and closes the gripper")
 parser.add_argument("--turn-speed", type=float, default=45.0,
                     help="left thumbstick: highest turn of the gripper, deg/s")
+parser.add_argument("--jog-speed", type=float, default=80.0,
+                    help="thumbsticks: highest tool speed, mm/s")
 parser.add_argument("--joint-speed", type=float, default=20.0,
                     help="joint mode: highest joint speed with the left thumbstick, deg/s")
 parser.add_argument("--position-only", action="store_true",
@@ -90,7 +94,8 @@ teleop = GoFaVR(GoFaVRConfig(
     max_speed_mm_s=args.speed, max_rot_deg_s=args.rot_speed,
     follow_rotation=not args.position_only, home_deg=floats(args.home),
     view_yaw_deg=args.view_yaw, move_button=args.move_button,
-    stick_turn_deg_s=args.turn_speed, joint_speed_deg_s=args.joint_speed, **box))
+    stick_turn_deg_s=args.turn_speed, joint_speed_deg_s=args.joint_speed,
+    jog_speed_mm_s=args.jog_speed, **box))
 
 robot = None
 if args.no_robot:

@@ -392,3 +392,44 @@ def test_status_lines_show_mode_gripper_and_buttons():
     assert lines[0].startswith("LINEAR")
     assert lines[1] == "gripper open"
     assert lines[-1].startswith("X mode")
+
+
+def sticks(rx=0.0, ry=0.0, ly=0.0, move=False):
+    m = msg(move=move)
+    m.update(rightStickX=rx, rightStickY=ry, leftStickY=ly)
+    return m
+
+
+@pytest.mark.parametrize("kw, axis, sign", [
+    ({"ry": -1.0}, 0, 1),   # right stick forward: +x, like the hand forward
+    ({"rx": 1.0}, 1, -1),   # right stick right: -y
+    ({"ly": -1.0}, 2, 1),   # left stick forward (up): up
+])
+def test_sticks_jog_the_tool(kw, axis, sign):
+    t = make_vr(jog_speed_mm_s=60.0)
+    run(t, [sticks()])
+    start = tool_mm(t)
+    run(t, [sticks(**kw)] * 30, t0=101.0)  # one second
+    moved = tool_mm(t) - start
+    assert sign * moved[axis] == pytest.approx(62.0, abs=4.0)  # plus the first, longer step
+    assert np.delete(np.abs(moved), axis).max() < 1.0
+
+
+def test_view_yaw_turns_the_stick_like_the_hand():
+    t = make_vr(jog_speed_mm_s=60.0, view_yaw_deg=180.0)
+    run(t, [sticks()])
+    start = tool_mm(t)
+    run(t, [sticks(ry=-1.0)] * 30, t0=101.0)
+    assert (tool_mm(t) - start)[0] == pytest.approx(-62.0, abs=4.0)
+
+
+def test_page_sends_both_sticks_and_clicks_the_scale():
+    teleop = pytest.importorskip("teleop")
+    from pathlib import Path
+
+    from lerobot_teleoperator_gofa_vr.frontend import patch_page
+
+    html = patch_page((Path(teleop.__file__).parent / "index.html").read_text("utf-8"))
+    for key in ("rightStickX", "rightStickY", "leftStickY"):
+        assert f"{key}: teleopJoystick.{key} || 0" in html
+    assert "const gamepadAxis = 0;" in html

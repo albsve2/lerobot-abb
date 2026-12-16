@@ -40,6 +40,10 @@ class GoFaVRConfig(TeleoperatorConfig):
     # Joint mode (X on the left controller switches): Y picks the joint, the left
     # thumbstick turns it up to this fast.
     joint_speed_deg_s: float = 20.0
+    # Linear mode: the right thumbstick moves the tool forward/back and left/right as
+    # the operator sees the table, the left thumbstick's up/down moves it up and
+    # down, up to this fast. 0 turns it off.
+    jog_speed_mm_s: float = 80.0
     # A controller that moves further than this between two messages (about 10 ms)
     # has lost and regained tracking: the tool holds until the grip is pressed again.
     jump_mm: float = 50.0

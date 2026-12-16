@@ -13,8 +13,8 @@ The teleop package (0.1.5) serves a WebXR page that has two problems on a Quest:
 - The left controller is not read at all, and the right thumbstick is read from
   axis 0, which on a Quest is an unused touchpad axis (the stick is axes 2 and 3).
 
-Here the left thumbstick's left/right is sent as leftStickX, X and Y on the left
-controller as leftX and leftY, and the right stick's scale works. A small panel
+Here both thumbsticks are sent (leftStickX/Y, rightStickX/Y), X and Y on the left
+controller as leftX and leftY, and a click on the right stick steps the scale. A small panel
 above the left controller shows the status the PC serves at /status (mode, motion,
 gripper, why it holds), so the operator sees it in the headset.
 
@@ -47,13 +47,23 @@ _RIGHT_OLD = "if (inputSource.gamepad && inputSource.handedness === 'right') {"
 _LEFT_NEW = ("if (inputSource.gamepad && inputSource.handedness === 'left') {\n"
              "                        const ax = inputSource.gamepad.axes;\n"
              "                        this.leftStickX = ax.length > 2 ? ax[2] : (ax[0] || 0);\n"
+             "                        this.leftStickY = ax.length > 3 ? ax[3] : (ax[1] || 0);\n"
              "                        const lb = inputSource.gamepad.buttons;\n"
              "                        this.leftX = !!(lb[4] && lb[4].pressed);\n"
              "                        this.leftY = !!(lb[5] && lb[5].pressed);\n"
              "                    }\n"
              "                    " + _RIGHT_OLD)
 _SCALE_OLD = "const gamepadAxis = gamepad.axes[0];"
-_SCALE_NEW = "const gamepadAxis = gamepad.axes.length > 2 ? gamepad.axes[2] : gamepad.axes[0];"
+# The right stick now jogs the tool, so the scale moves to a click on the stick:
+# 1, 0.5, 0.25, and round again. The package's scale code below then never runs.
+_SCALE_NEW = ("this.rightStickX = gamepad.axes.length > 2 ? gamepad.axes[2] : 0;\n"
+              "                        this.rightStickY = gamepad.axes.length > 3 ? gamepad.axes[3] : 0;\n"
+              "                        const click = !!(gamepad.buttons[3] && gamepad.buttons[3].pressed);\n"
+              "                        if (click && !this.stickWas) {\n"
+              "                            this.scale = this.scale > 0.75 ? 0.5 : (this.scale > 0.375 ? 0.25 : 1.0);\n"
+              "                        }\n"
+              "                        this.stickWas = click;\n"
+              "                        const gamepadAxis = 0;")
 _STATE_OLD = "fps: fps,"
 _ALPHA_OLD = "alpha: false,"  # twice: the canvas and the XR layer
 _FRAME_END_OLD = (" " * 28 + "session.requestAnimationFrame(onXRFrame);\n"
@@ -152,7 +162,10 @@ _PANEL_JS = r"""
 """
 _STATE_NEW = ("fps: fps,\n" + " " * 40
               + "leftStickX: teleopJoystick.leftStickX || 0, "
-              + "leftX: !!teleopJoystick.leftX, leftY: !!teleopJoystick.leftY,")
+              + "leftX: !!teleopJoystick.leftX, leftY: !!teleopJoystick.leftY, "
+              + "leftStickY: teleopJoystick.leftStickY || 0, "
+              + "rightStickX: teleopJoystick.rightStickX || 0, "
+              + "rightStickY: teleopJoystick.rightStickY || 0,")
 
 
 def patch_page(html: str, move_button: str = "trigger") -> str:

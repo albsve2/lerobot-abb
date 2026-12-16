@@ -217,30 +217,54 @@ class GoFaVR(Teleoperator):
         else:
             p, R = fk(self.target, self._tool_m)
             turn = self._stick_turn_deg(message, hand) * dt
-            if turn and self.clutch.anchor is not None:
-                # keep the turn when the hand also moves: turn what the hand is relative to
-                self.clutch.anchor.tool_R = self.clutch.anchor.tool_R @ rot_z(turn)
             scale = min(max(float(message.get("scale", 1.0)), 0.2), 1.0)
+            jog = self._jog_m_s(message, hand) * dt * scale
+            if self.clutch.anchor is not None:
+                # keep sticks' moves while the hand also moves: shift what the hand
+                # is relative to
+                if turn:
+                    self.clutch.anchor.tool_R = self.clutch.anchor.tool_R @ rot_z(turn)
+                if jog.any():
+                    self.clutch.anchor.tool_p = self.clutch.anchor.tool_p + jog
             goal = self.clutch.update(hand, grip, (p, R), scale,
                                       self.config.follow_rotation, jumped)
-            if goal is None and turn:
-                goal = (p, R @ rot_z(turn))
+            sticks = bool(turn) or bool(jog.any())
+            if goal is None and sticks:
+                goal = (p + jog, R @ rot_z(turn))
             if goal is not None:
-                self.moving = self.step_toward(goal, dt) and (grip or bool(turn))
+                self.moving = self.step_toward(goal, dt) and (grip or sticks)
 
         action = {f"{j}.pos": v for j, v in zip(JOINT_NAMES, self.target)}
         if self.config.gripper_signal is not None:
             action["gripper.pos"] = float(self.gripper_closed)
         return action
 
+    def _jog_m_s(self, message: dict, hand) -> np.ndarray:
+        """Tool velocity from the thumbsticks in the base frame, m/s.
+
+        Right stick: forward/back and left/right as the operator faces, like the
+        hand. Left stick up/down: up and down. The view turn (view_yaw_deg) applies.
+        """
+        speed = self.config.jog_speed_mm_s / 1000.0
+        if not speed:
+            return np.zeros(3)
+        rx = self._stick(message, hand, "rightStickX")
+        ry = self._stick(message, hand, "rightStickY")
+        ly = self._stick(message, hand, "leftStickY")
+        if not (rx or ry or ly):
+            return np.zeros(3)
+        # A stick pushed forward reads negative; WebXR has x right, y up, -z forward.
+        v, _ = webxr_to_base({"x": rx, "y": -ly, "z": ry}, {"x": 0, "y": 0, "z": 0, "w": 1},
+                             self.config.view_yaw_deg)
+        return v * speed
+
     @staticmethod
-    def _stick(message: dict, hand) -> float:
-        """The left thumbstick's left/right, -1..1, 0 inside the dead zone or without
-        a live headset."""
+    def _stick(message: dict, hand, key: str = "leftStickX") -> float:
+        """A thumbstick axis, -1..1, 0 inside the dead zone or without a live headset."""
         if hand is None:
             return 0.0
         try:
-            x = float(message.get("leftStickX", 0.0))
+            x = float(message.get(key, 0.0))
         except (TypeError, ValueError):
             return 0.0
         if not math.isfinite(x) or abs(x) < 0.2:  # dead zone: a resting stick drifts
