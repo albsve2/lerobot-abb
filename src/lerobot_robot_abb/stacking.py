@@ -4,9 +4,10 @@ One attempt places one block on top of whatever stands in the tower region. The
 depth camera measures the tower (lerobot_robot_abb.tower) at every step, and a
 judge decides from those heights and the gripper:
 
-- success: the tower is one block higher than at the start, the gripper is open,
-  and the height has held for settle_s. A tower that is only high while the
-  gripper holds the block is no success.
+- success: the tower is one block higher than at the start, the gripper is open
+  and has lifted clear_mm above the tower, and the height has held for settle_s.
+  A tower that is only high while the gripper holds the block is no success, and
+  the gripper hovering over the tower must not be mistaken for a block.
 - collapse: the tower is lower than at the start. Something was knocked over.
 - timeout: max_steps without either.
 
@@ -26,6 +27,7 @@ class StackingConfig:
     block_mm: float = 30.0
     tolerance_mm: float = 10.0  # how far from exactly one block higher still counts
     settle_s: float = 1.0  # the tower must hold this long after the release
+    clear_mm: float = 60.0  # the gripper must be this far above the target height
     max_steps: int = 600  # 20 s at 30 Hz
     success_reward: float = 1.0
     residual_penalty: float = 0.02  # per step, times (|residual| / residual limit)²
@@ -56,13 +58,16 @@ class StackingJudge:
     def target_mm(self) -> float:
         return self.start_mm + self.config.block_mm
 
-    def check(self, height_mm: float, gripper_open: bool, now: float) -> Verdict:
+    def check(self, height_mm: float, gripper_open: bool, now: float,
+              tool_z_mm: float | None = None) -> Verdict:
+        """tool_z_mm: height of the gripper tip above the table, if known."""
         cfg = self.config
+        clear = tool_z_mm is None or tool_z_mm >= self.target_mm + cfg.clear_mm
         self.steps += 1
         if height_mm < self.start_mm - cfg.tolerance_mm:
             return Verdict(True, False, "collapse")
         stacked = abs(height_mm - self.target_mm) <= cfg.tolerance_mm
-        if stacked and gripper_open:
+        if stacked and gripper_open and clear:
             if self._settled_since is None:
                 self._settled_since = now
             if now - self._settled_since >= cfg.settle_s:

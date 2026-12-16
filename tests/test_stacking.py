@@ -23,6 +23,13 @@ def test_success_needs_one_block_higher_open_gripper_and_time():
     assert v == Verdict(True, True, "success")
 
 
+def test_no_success_while_the_gripper_hovers_over_the_tower():
+    judge = StackingJudge(StackingConfig(settle_s=0.0, clear_mm=60))
+    judge.start(28.0)  # target 58 mm
+    assert not judge.check(58.0, True, 0.0, tool_z_mm=80.0).done  # only 22 mm above
+    assert judge.check(58.0, True, 0.1, tool_z_mm=130.0).success
+
+
 def test_a_wobble_restarts_the_settle_time():
     judge = StackingJudge(StackingConfig(settle_s=1.0))
     judge.start(30.0)

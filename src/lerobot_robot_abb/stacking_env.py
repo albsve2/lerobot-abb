@@ -30,6 +30,7 @@ from collections.abc import Callable
 
 import numpy as np
 
+from lerobot_robot_abb.kinematics import fk
 from lerobot_robot_abb.residual import apply_residual, features, residual_from_joints
 from lerobot_robot_abb.stacking import StackingConfig, StackingJudge, reward
 
@@ -41,13 +42,15 @@ class StackingEnv:
                  tool_m=(0.0, 0.0, 0.0), limit_mm: float = 10.0, teleop=None,
                  reset_scene: Callable[[], None] | None = None,
                  config: StackingConfig | None = None, limits_deg=None,
-                 box_min_mm=None, box_max_mm=None, clock=time.monotonic):
+                 box_min_mm=None, box_max_mm=None, table_z_mm: float | None = None,
+                 clock=time.monotonic):
         self.robot, self.base_policy, self.measure_mm = robot, base_policy, measure_mm
         self.tool_m, self.limit_mm, self.teleop = tool_m, limit_mm, teleop
         self.reset_scene = reset_scene
         self.config = config or StackingConfig()
         self.judge = StackingJudge(self.config)
         self.limits_deg, self.box_min_mm, self.box_max_mm = limits_deg, box_min_mm, box_max_mm
+        self.table_z_mm = table_z_mm  # the table in the robot's base frame, for clear_mm
         self.clock = clock
         self._obs = None
         self._features = None
@@ -103,7 +106,11 @@ class StackingEnv:
 
         obs = self._observe()
         gripper_open = self._obs.get("gripper.pos", 0.0) < 0.5
-        verdict = self.judge.check(self._height, gripper_open, self.clock())
+        tool_z = None
+        if self.table_z_mm is not None:
+            tool_z = fk([self._obs[k] for k in JOINTS], self.tool_m)[0][2] * 1000 \
+                - self.table_z_mm
+        verdict = self.judge.check(self._height, gripper_open, self.clock(), tool_z)
         frac = float(np.max(np.abs(executed))) if len(executed) else 0.0
         r = reward(verdict, frac, human is not None, self.config)
         info = {"executed": executed.astype(np.float32), "intervened": human is not None,

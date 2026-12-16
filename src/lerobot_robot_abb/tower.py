@@ -16,6 +16,7 @@ reads the RealSense and uses this module.
 from __future__ import annotations
 
 import json
+import warnings
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -123,7 +124,8 @@ def calibrate(depth_m: np.ndarray, k: Intrinsics, roi: Roi | None = None) -> Tab
 def average_depth(frames: list[np.ndarray]) -> np.ndarray:
     """Median of several depth frames, ignoring pixels without depth."""
     stack = np.stack([np.where(f > 0, f, np.nan) for f in frames]).astype(np.float64)
-    with np.errstate(all="ignore"):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # pixels with no depth in any frame
         med = np.nanmedian(stack, axis=0)
     return np.nan_to_num(med, nan=0.0)
 
