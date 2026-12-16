@@ -33,8 +33,8 @@ def webxr_quat_about_y(deg):
 def msg(x=0.0, y=1.0, z=0.0, orientation=STILL, move=True, gripper="open", a=False,
         scale=1.0):
     return {"position": {"x": x, "y": y, "z": z}, "orientation": orientation,
-            "move": move, "gripper": gripper, "reservedButtonA": a,
-            "reservedButtonB": False, "scale": scale}
+            "move": move, "gripper": gripper, "leftStickClick": a,
+            "leftGrip": False, "scale": scale}
 
 
 # ---------------------------------------------------------------- frames
@@ -293,7 +293,7 @@ def test_teleop_events_for_hil_serl():
     ev = t.get_teleop_events(now=100.01)
     assert ev[TeleopEvents.IS_INTERVENTION] and not ev[TeleopEvents.SUCCESS]
     b = msg(move=False)
-    b["reservedButtonB"] = True
+    b["leftGrip"] = True
     t.feed(b, now=100.02)
     ev = t.get_teleop_events(now=100.03)
     assert ev[TeleopEvents.SUCCESS] and ev[TeleopEvents.TERMINATE_EPISODE]
@@ -391,19 +391,20 @@ def test_status_lines_show_mode_gripper_and_buttons():
     lines = t.status_lines()
     assert lines[0].startswith("LINEAR")
     assert lines[1] == "gripper open"
-    assert lines[-1].startswith("X mode")
+    assert lines[-1].startswith("B up")
 
 
-def sticks(rx=0.0, ry=0.0, ly=0.0, move=False):
+def sticks(rx=0.0, ry=0.0, up=False, down=False, move=False):
     m = msg(move=move)
-    m.update(rightStickX=rx, rightStickY=ry, leftStickY=ly)
+    m.update(rightStickX=rx, rightStickY=ry, reservedButtonB=up, reservedButtonA=down)
     return m
 
 
 @pytest.mark.parametrize("kw, axis, sign", [
     ({"ry": -1.0}, 0, 1),   # right stick forward: +x, like the hand forward
     ({"rx": 1.0}, 1, -1),   # right stick right: -y
-    ({"ly": -1.0}, 2, 1),   # left stick forward (up): up
+    ({"up": True}, 2, 1),   # B held: up
+    ({"down": True}, 2, -1),  # A held: down
 ])
 def test_sticks_jog_the_tool(kw, axis, sign):
     t = make_vr(jog_speed_mm_s=60.0)
@@ -432,4 +433,6 @@ def test_page_sends_both_sticks_and_clicks_the_scale():
     html = patch_page((Path(teleop.__file__).parent / "index.html").read_text("utf-8"))
     for key in ("rightStickX", "rightStickY", "leftStickY"):
         assert f"{key}: teleopJoystick.{key} || 0" in html
+    assert "leftGrip: !!teleopJoystick.leftGrip" in html
+    assert "leftStickClick: !!teleopJoystick.leftStickClick" in html
     assert "const gamepadAxis = 0;" in html

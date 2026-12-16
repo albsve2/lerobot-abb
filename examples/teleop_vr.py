@@ -16,9 +16,9 @@ the certificate warning and start the session. The PC prints its address at star
                              turn the chosen joint
     X / Y                    switch linear / joint mode; pick the next joint
     Right thumbstick         move forward / back, left / right    click: scale 1, 0.5, 0.25
-    Left thumbstick up/down  move up / down
-    A                        home
-    B                        episode succeeded (HIL-SERL)
+    B / A (hold)             move up / down
+    Left thumbstick click    home
+    Left grip                episode succeeded (HIL-SERL)
     Ctrl+C                   stop
 
 --no-robot needs neither a controller nor RWS: it starts from the lab's start pose and

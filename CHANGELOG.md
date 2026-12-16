@@ -31,8 +31,10 @@ change settings or behaviour.
   and a small SAC learner) and `lerobot_robot_abb.stacking_env` (one attempt, step by
   step, with VR takeovers recorded as corrections).
 - `gofa_vr`: the right thumbstick moves the tool forward, back and sideways as the
-  operator faces the table, and the left thumbstick's up/down moves it up and down
-  (`jog_speed_mm_s`). A click on the right stick steps the scale 1, 0.5, 0.25.
+  operator faces the table, and B and A held move it up and down (`jog_speed_mm_s`):
+  all linear motion on the right hand. A click on the right stick steps the scale 1,
+  0.5, 0.25. Home moves to a click on the left stick, and the success event (was B)
+  to the left grip.
 - `gofa_vr`: X on the left controller switches between linear and joint mode; in
   joint mode Y picks the joint and the left thumbstick turns it (`joint_speed_deg_s`).
   A status panel above the left controller shows the mode, motion, gripper and why

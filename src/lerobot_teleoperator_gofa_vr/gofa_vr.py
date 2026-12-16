@@ -243,18 +243,21 @@ class GoFaVR(Teleoperator):
         """Tool velocity from the thumbsticks in the base frame, m/s.
 
         Right stick: forward/back and left/right as the operator faces, like the
-        hand. Left stick up/down: up and down. The view turn (view_yaw_deg) applies.
+        hand. B held: up, A held: down. The view turn (view_yaw_deg) applies.
         """
         speed = self.config.jog_speed_mm_s / 1000.0
         if not speed:
             return np.zeros(3)
         rx = self._stick(message, hand, "rightStickX")
         ry = self._stick(message, hand, "rightStickY")
-        ly = self._stick(message, hand, "leftStickY")
-        if not (rx or ry or ly):
+        up = 0.0
+        if hand is not None:
+            up = float(bool(message.get("reservedButtonB", False))) \
+                - float(bool(message.get("reservedButtonA", False)))
+        if not (rx or ry or up):
             return np.zeros(3)
         # A stick pushed forward reads negative; WebXR has x right, y up, -z forward.
-        v, _ = webxr_to_base({"x": rx, "y": -ly, "z": ry}, {"x": 0, "y": 0, "z": 0, "w": 1},
+        v, _ = webxr_to_base({"x": rx, "y": up, "z": ry}, {"x": 0, "y": 0, "z": 0, "w": 1},
                              self.config.view_yaw_deg)
         return v * speed
 
@@ -327,13 +330,13 @@ class GoFaVR(Teleoperator):
         why = self.clutch.reason or self.refused
         lines.append(f"stop: {why}" if why else ("no data" if math.isinf(age) else
                                                   f"{age * 1000:.0f} ms"))
-        lines.append("X mode  Y joint  A home  B done")
+        lines.append("B up  A down  X mode  L-click home  L-grip done")
         return lines
 
     def _buttons(self, message: dict, grip: bool) -> None:
-        """A starts homing on its press, the grip stops it. The web page toggles its
+        """A click on the left stick starts homing, moving stops it. The web page toggles its
         gripper word on each trigger press; every change toggles the gripper here."""
-        a = bool(message.get("reservedButtonA", False))
+        a = bool(message.get("leftStickClick", False))
         if a and not self._a_was and not grip:
             if not self.homing:
                 log.info("Driving home")
@@ -351,13 +354,14 @@ class GoFaVR(Teleoperator):
 
     def get_teleop_events(self, now: float | None = None) -> dict[TeleopEvents, bool]:
         """Events for LeRobot's human-in-the-loop training (HIL-SERL): the grip held on a
-        live headset is an intervention, and a press of B ends the episode as a success."""
+        live headset is an intervention, and a press of the left grip ends the episode as a
+        success."""
         now = time.perf_counter() if now is None else now
         with self._lock:
             message = self._message or {}
             age = math.inf if self._message_time is None else now - self._message_time
         live = age <= self.config.stale_timeout_s
-        b = live and bool(message.get("reservedButtonB", False))
+        b = live and bool(message.get("leftGrip", False))
         success = b and not self._b_was
         self._b_was = b
         return {

@@ -51,6 +51,8 @@ _LEFT_NEW = ("if (inputSource.gamepad && inputSource.handedness === 'left') {\n"
              "                        const lb = inputSource.gamepad.buttons;\n"
              "                        this.leftX = !!(lb[4] && lb[4].pressed);\n"
              "                        this.leftY = !!(lb[5] && lb[5].pressed);\n"
+             "                        this.leftGrip = !!(lb[1] && lb[1].pressed);\n"
+             "                        this.leftStickClick = !!(lb[3] && lb[3].pressed);\n"
              "                    }\n"
              "                    " + _RIGHT_OLD)
 _SCALE_OLD = "const gamepadAxis = gamepad.axes[0];"
@@ -164,6 +166,8 @@ _STATE_NEW = ("fps: fps,\n" + " " * 40
               + "leftStickX: teleopJoystick.leftStickX || 0, "
               + "leftX: !!teleopJoystick.leftX, leftY: !!teleopJoystick.leftY, "
               + "leftStickY: teleopJoystick.leftStickY || 0, "
+              + "leftGrip: !!teleopJoystick.leftGrip, "
+              + "leftStickClick: !!teleopJoystick.leftStickClick, "
               + "rightStickX: teleopJoystick.rightStickX || 0, "
               + "rightStickY: teleopJoystick.rightStickY || 0,")
 
